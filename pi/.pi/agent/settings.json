@@ -15,7 +15,15 @@
   "powerline": {
     "preset": "minimal",
     "welcome": false,
-    "workingVibes": false
+    "workingVibes": false,
+    "customItems": [
+      {
+        "id": "todos",
+        "statusKey": "todo",
+        "position": "secondary",
+        "prefix": "TODO"
+      }
+    ]
   },
   "packages": [
     "npm:pi-lsp",

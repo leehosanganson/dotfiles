@@ -30,6 +30,12 @@ PI_PACKAGE_DIR=/path/to/pi-package node --test pi/tests/goal.test.mjs
 
 These tests use Pi's extension loader and session manager. They do not call a model or run the interactive UI.
 
+## To-do lists
+
+The session `todo` tool lets the agent add, list, complete, reopen, deprecate, and clear tasks. Deprecated tasks can include a reason and stay in the session history, but they do not count as open work. The minimal Powerline status shows the number of open tasks.
+
+`/todos` switches between the full task list and the open-only list. Completed and deprecated tasks are hidden in the open-only view; the status line itself is display-only and does not have click actions.
+
 ## Background subagents
 
 Pi uses pinned `pi-subagents` workers with Jev risk and model routing. See [subagents.md](subagents.md) for the routing policy, planner handoff, and LiteLLM quota-fallback limits.
