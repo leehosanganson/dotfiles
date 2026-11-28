@@ -178,6 +178,7 @@ test("a missing goal is generated from the first user request and persisted", as
   await h.input("Please review this build and report any risks");
 
   assert.equal(h.completions.length, 1);
+  assert.equal(h.completions[0].options.temperature, undefined);
   assert.match(
     JSON.stringify(h.completions[0].context.messages),
     /Please review this build and report any risks/,
@@ -190,6 +191,25 @@ test("a missing goal is generated from the first user request and persisted", as
   await h.input("A follow-up request");
   assert.equal(h.completions.length, 1);
   assert.deepEqual(h.sent, []);
+});
+
+test("goal generation succeeds when reasoning models reject sampling parameters", async () => {
+  const h = await harness();
+  h.ctx.modelRegistry.complete = async (_model, _context, options) => {
+    h.completions.push({ options });
+    if (options.temperature !== undefined) {
+      throw new Error("temperature is not supported for this model");
+    }
+    return {
+      stopReason: "stop",
+      content: [{ type: "text", text: "Review the requested change" }],
+    };
+  };
+
+  await h.input("Please review this change");
+
+  assert.equal(h.completions[0].options.temperature, undefined);
+  await assertFocus(h, "Review the requested change");
 });
 
 test("overlapping requests share one goal completion based on the first request", async () => {

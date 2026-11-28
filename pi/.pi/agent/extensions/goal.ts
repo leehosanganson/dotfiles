@@ -124,7 +124,7 @@ export default function (pi: ExtensionAPI) {
               },
             ],
           },
-          { maxTokens: 48, temperature: 0, cacheRetention: "none" },
+          { maxTokens: 48, cacheRetention: "none" },
         );
         if (response.stopReason !== "stop" || response.errorMessage) return;
 
