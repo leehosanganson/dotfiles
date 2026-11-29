@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
-  CONFIDENCE_THRESHOLD,
   PLANNER_MODEL,
   PLANNER_MODEL_PRIORITY,
   RISK_THRESHOLD,
@@ -42,11 +41,11 @@ describe("Jev subagent routing policy", () => {
     assert.equal((input.options as Record<string, unknown>).context, "fresh");
   });
 
-  it("reroutes high-risk work to a planning-only child and strong model", async () => {
+  it("reroutes high-risk work even when Jev confidence is low", async () => {
     const input = launch();
     const result = decideSubagentPolicy(input, {
       ...lowRiskAnswers,
-      risk: { type: "score", score: RISK_THRESHOLD, confidence: 0.9 },
+      risk: { type: "score", score: RISK_THRESHOLD, confidence: 0.01 }
     });
     assert.equal(result.kind, "planner");
     if (result.kind !== "planner") return;
@@ -109,14 +108,30 @@ describe("Jev subagent routing policy", () => {
     assert.equal(input.model, WORKER_MODEL_PRIORITY[0]);
   });
 
-  it("fails closed when Jev confidence is below the configured threshold", () => {
+  it("accepts a valid risk score even when Jev confidence is low", () => {
     const result = decideSubagentPolicy(launch(), {
       ...lowRiskAnswers,
-      risk: {
-        type: "score",
-        score: 0.1,
-        confidence: CONFIDENCE_THRESHOLD - 0.01,
+      risk: { type: "score", score: 0.1, confidence: 0.01 },
+    });
+    assert.equal(result.kind, "worker");
+  });
+
+  it("accepts an approved worker model even when Jev confidence is low", () => {
+    const result = decideSubagentPolicy(launch(), {
+      ...lowRiskAnswers,
+      worker_model: {
+        type: "choice",
+        choice: WORKER_MODEL_PRIORITY[0],
+        confidence: 0.01,
       },
+    });
+    assert.equal(result.kind, "worker");
+  });
+
+  it("still blocks malformed confidence values", () => {
+    const result = decideSubagentPolicy(launch(), {
+      ...lowRiskAnswers,
+      risk: { type: "score", score: 0.1, confidence: Number.NaN },
     });
     assert.equal(result.kind, "block");
   });

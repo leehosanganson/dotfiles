@@ -18,7 +18,6 @@ export const PLANNER_MODEL_PRIORITY = [
 
 export const PLANNER_MODEL = PLANNER_MODEL_PRIORITY[0];
 export const RISK_THRESHOLD = 0.7;
-export const CONFIDENCE_THRESHOLD = 0.7;
 
 export type SubagentPolicyAnswers = {
   risk?: { type?: unknown; score?: unknown; confidence?: unknown };
@@ -92,13 +91,12 @@ export function decideSubagentPolicy(
     risk.score < 0 ||
     risk.score > 1 ||
     typeof risk.confidence !== "number" ||
-    !Number.isFinite(risk.confidence) ||
-    risk.confidence < CONFIDENCE_THRESHOLD
+    !Number.isFinite(risk.confidence)
   ) {
     return {
       kind: "block",
       reason:
-        "Jev could not score this task with enough confidence. No child was started. Please clarify the task or choose the route yourself.",
+        "Jev returned missing or invalid risk data. No child was started. Please clarify the task or choose the route yourself.",
     };
   }
 
@@ -131,13 +129,12 @@ export function decideSubagentPolicy(
       worker.choice as (typeof WORKER_MODEL_PRIORITY)[number],
     ) ||
     typeof worker.confidence !== "number" ||
-    !Number.isFinite(worker.confidence) ||
-    worker.confidence < CONFIDENCE_THRESHOLD
+    !Number.isFinite(worker.confidence)
   ) {
     return {
       kind: "block",
       reason:
-        "Jev did not select an approved worker model with enough confidence. No child was started.",
+        "Jev did not select a valid approved worker model. No child was started.",
     };
   }
 

@@ -6,7 +6,7 @@ import { describe, it } from "node:test";
 import piSystemOneExtension from "../src/extension.ts";
 import { WORKER_MODEL_PRIORITY } from "../src/subagent-policy.ts";
 
-function response(score: number) {
+function response(score: number, confidence = 0.95) {
   const probabilities = Object.fromEntries(
     WORKER_MODEL_PRIORITY.map((model, index) => [model, index === 0 ? 1 : 0]),
   );
@@ -15,14 +15,14 @@ function response(score: number) {
       risk: {
         type: "score",
         score,
-        confidence: 0.95,
+        confidence,
         probabilities: { "0": 1, "1": 0 },
         legend: { "0": "Routine", "1": "High" },
       },
       worker_model: {
         type: "choice",
         choice: WORKER_MODEL_PRIORITY[0],
-        confidence: 0.95,
+        confidence,
         probabilities,
       },
     },
@@ -76,7 +76,7 @@ describe("System One subagent tool gate", () => {
           new Headers(options?.headers).get("authorization"),
           "Bearer test-key",
         );
-        return new Response(JSON.stringify(response(0.2)), { status: 200 });
+        return new Response(JSON.stringify(response(0.2, 0.01)), { status: 200 });
       }) as typeof fetch;
 
       const input = { agent: "worker", task: "Read and summarize one file." };

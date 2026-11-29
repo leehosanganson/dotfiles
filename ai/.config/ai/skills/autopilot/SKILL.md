@@ -29,21 +29,7 @@ Use for substantive multi-step engineering work or when the user invokes autopil
 
 ## Strict
 
-The main agent is the **Lead** and owns the lifecycle and active stage. It
-clarifies the user's goal and decisions, selects the playbook and current stage,
-and performs the stage work. The Lead retains sequencing, acceptance criteria,
-approval gates, integration and reconciliation, and final verification. Actively look for bounded contributions that can
-proceed independently. When multiple safe, independently verifiable slices
-exist and parallel work is likely to improve elapsed time or evidence quality,
-prefer dispatching them in parallel rather than handling them serially or alone.
-Delegate only when the benefit is proportionate to coordination cost; do not
-split work merely to maximize agent count. Contributors receive a clear brief
-with relevant playbook and skill names,
-context, exact scope and exclusions, dependencies, acceptance criteria,
-verification, and permitted actions. They load applicable guidance, return
-concise findings or work with evidence, and do not need to spawn or delegate to
-other contributors. Do not hand off a whole stage or its ownership. The Lead
-reviews contributions and accepts them only against the task's criteria.
+The main agent is the **Lead** and owns the lifecycle and active stage. It clarifies the user's goal and decisions, selects the playbook and current stage, and performs the stage work. The Lead retains sequencing, acceptance criteria, approval gates, integration and reconciliation, and final verification. At the start of substantive multi-step work, make an explicit delegation decision: find bounded work that can proceed independently, check that the current runtime can dispatch contributors, and use `/delegate` to guide the split. When useful tasks exist, launch contributors instead of only listing roles or saying delegation might help. Prefer parallel launches for multiple safe, independently verifiable slices when they improve elapsed time or evidence quality. If no dispatch occurs, record the concrete reason: no independent task, coordination cost exceeds the benefit, or dispatch is unavailable or blocked. Do not split work merely to maximize agent count. Contributors receive a clear brief with relevant playbook and skill names, context, exact scope and exclusions, dependencies, acceptance criteria, verification, and permitted actions. They load applicable guidance, return concise findings or work with evidence, and do not need to spawn or delegate to other contributors. Do not hand off a whole stage or its ownership. The Lead reviews contributions and accepts them only against the task's criteria. When the user authorizes Autopilot to complete a task through PR creation or update, require a separate, read-only review by an `evaluator` after tests and before publishing or reporting completion. Give the evaluator the complete task diff, acceptance criteria, and verification evidence; do not let the implementer serve as the evaluator. The Lead owns findings, fixes, and final verification. If the evaluator reports `failed` or `incomplete`, return findings to Build and do not publish until a successful re-review; if evaluator dispatch is unavailable, report a blocker. This is a bounded Autopilot review requirement, not a transfer of Test-stage ownership, and it takes precedence over generic guidance to perform independent checks sequentially.
 
 Keep the main context focused on the task, active stage, decisions, todos, and
 brief completion evidence. Track concrete work in the current harness's native
@@ -63,20 +49,26 @@ resolve conflicts using current evidence, and choose or confirm the next step.
    section below. Identify the active lifecycle stage using the goal and existing
    exit evidence. Check only the repository-specific workflow guidance needed to
    route safely. Select the playbook, stage guidance, and relevant capabilities
-   and principles for the main agent's work. Do not read unrelated playbooks,
-   stage skills, capabilities, tools, or files.
-3. **Own stage work; prefer parallel bounded contributions.** The main agent
-   loads relevant guidance and performs each active stage. Look for multiple
-   bounded, independently verifiable tasks; when they can safely proceed in
-   parallel and the expected time or evidence benefit justifies coordination,
-   prefer parallel contributors over serial handling. Give each contributor
+   and principles for the main agent's work. For substantive multi-step work,
+   load `/delegate` unless its guidance is already available. Do not read
+   unrelated playbooks, stage skills, capabilities, tools, or files.
+3. **Own stage work; actively delegate useful slices.** The main agent
+   loads relevant guidance and performs each active stage. Before doing the
+   stage work, identify candidate tasks with clear boundaries, dependencies,
+   shared resources, and independent acceptance checks. If a safe, useful
+   contributor task exists and dispatch is available, send a bounded task brief
+   and launch it; do not stop at naming a possible role or proposing delegation.
+   For multiple independent slices, prefer parallel launches when they improve
+   elapsed time or evidence quality. Give each contributor
    the relevant playbook and skill names, evidence, exact scope and exclusions,
    dependencies, acceptance criteria, constraints, permitted actions, and
    requested evidence; instruct them to load their own guidance. Do not hand off
    an entire stage. Contributors do not need to delegate. Never parallelize
    dependent tasks, conflicting writes, or work with unresolved dependencies.
    Keep tasks with the main agent when splitting adds more coordination than
-   value. Do not preload later-stage guidance.
+   value. If no contributor is launched, state why in the task record or final
+   report: no safe independent slice, disproportionate coordination cost, or
+   dispatch unavailable or blocked. Do not preload later-stage guidance.
 4. **Track concrete work.** For each substantive task with a lifecycle, use the
    harness's native todo mechanism to record concrete work in this form:
    `(Task Name) - Stage (Plan/Implement/Test/...): (Description)`. Include
@@ -95,10 +87,16 @@ resolve conflicts using current evidence, and choose or confirm the next step.
    one-step tasks, no stage checklist is required.
 6. **Reconcile and verify.** Review contributed work and evidence against the
    todo's acceptance criteria; resolve scope conflicts and dependencies before
-   accepting it. Verify the integrated outcome at the end, preserve approval
-   gates, and never claim unverified success. If an unanticipated decision arises,
-   make a bounded selection from fresh evidence rather than preloading the full
-   skill/tool catalog.
+   accepting it. For work authorized through PR creation or update, run tests
+   first, then dispatch a separate `evaluator` to review the complete task diff
+   before publishing. Give it the acceptance criteria and test evidence, and
+   require its independent report. Return failed or incomplete findings to Build,
+   fix them, rerun relevant checks, and request re-review of the updated diff.
+   Do not publish or report completion until the evaluator reports success. If
+   dispatch is unavailable, report the blocker. Verify the integrated outcome at
+   the end, preserve approval gates, and never claim unverified success. If an
+   unanticipated decision arises, make a bounded selection from fresh evidence
+   rather than preloading the full skill/tool catalog.
 7. **Stop at the boundary.** Stop when the requested outcome is verified, a
    blocker or approval gate is reached, or the next step exceeds authorization.
    Report outcomes and remaining decisions or work.
