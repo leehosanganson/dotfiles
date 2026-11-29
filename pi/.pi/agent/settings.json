@@ -39,6 +39,7 @@
   "defaultTools": ["+codemode", "+system_one"],
   "hideThinkingBlock": true,
   "subagents": {
+    "disableBuiltins": true,
     "maxSubagentDepth": 1,
     "modelScope": {
       "enforce": true,

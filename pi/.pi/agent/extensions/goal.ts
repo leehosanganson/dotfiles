@@ -97,10 +97,7 @@ export default function (pi: ExtensionAPI) {
 
     const sessionId = ctx.sessionManager.getSessionId();
     const pending = pendingGoals.get(sessionId);
-    if (pending) {
-      await pending;
-      return;
-    }
+    if (pending) return;
 
     const model = ctx.model;
     if (!model) return;
@@ -149,7 +146,7 @@ export default function (pi: ExtensionAPI) {
       }
     });
     pendingGoals.set(sessionId, generation);
-    await generation;
+    void generation;
   });
 
   pi.on("context", (event, ctx) => {

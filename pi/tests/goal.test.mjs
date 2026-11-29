@@ -3,7 +3,10 @@ import { execFileSync } from "node:child_process";
 import { existsSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
-import { setTimeout as delay } from "node:timers/promises";
+import {
+  setImmediate as immediate,
+  setTimeout as delay,
+} from "node:timers/promises";
 import { test } from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
@@ -173,9 +176,42 @@ test("the goal status is always shown and follows set, clear, and session naviga
   assert.equal(h.statuses.get("goal-focus"), "Goal: none");
 });
 
+test("goal generation runs in the background without delaying the user request", async () => {
+  const h = await harness();
+  let finish;
+  let generationStarted;
+  const started = new Promise((resolve) => {
+    generationStarted = resolve;
+  });
+  h.ctx.modelRegistry.complete = async () => {
+    generationStarted();
+    await new Promise((resolve) => {
+      finish = resolve;
+    });
+    return {
+      stopReason: "stop",
+      content: [{ type: "text", text: "Summarize the user's goal" }],
+    };
+  };
+
+  const input = h.input("Please review this build and report any risks");
+  await started;
+  const returnedBeforeCompletion = await Promise.race([
+    input.then(() => true),
+    immediate().then(() => false),
+  ]);
+  finish();
+  await input;
+  await tick();
+
+  assert.equal(returnedBeforeCompletion, true);
+  await assertFocus(h, "Summarize the user's goal");
+});
+
 test("a missing goal is generated from the first user request and persisted", async () => {
   const h = await harness();
   await h.input("Please review this build and report any risks");
+  await tick();
 
   assert.equal(h.completions.length, 1);
   assert.equal(h.completions[0].options.temperature, undefined);
@@ -207,6 +243,7 @@ test("goal generation succeeds when reasoning models reject sampling parameters"
   };
 
   await h.input("Please review this change");
+  await tick();
 
   assert.equal(h.completions[0].options.temperature, undefined);
   await assertFocus(h, "Review the requested change");
@@ -229,9 +266,15 @@ test("overlapping requests share one goal completion based on the first request"
   const first = h.input("First request sets the session goal");
   await Promise.resolve();
   const second = h.input("Second request should not replace it");
+  const returnedBeforeCompletion = await Promise.race([
+    Promise.all([first, second]).then(() => true),
+    immediate().then(() => false),
+  ]);
   finish();
   await Promise.all([first, second]);
+  await tick();
 
+  assert.equal(returnedBeforeCompletion, true);
   assert.equal(h.completions.length, 1);
   assert.match(
     JSON.stringify(h.completions[0].messages),
