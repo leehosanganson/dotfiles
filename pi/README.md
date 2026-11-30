@@ -1,5 +1,23 @@
 # Pi configuration
 
+## Where to change settings
+
+Start with [`settings.json`](.pi/agent/settings.json). It groups Pi preferences, model defaults, tools and packages, and extension settings. The `$schema` entry enables validation and completion for core settings in compatible editors; the table below identifies which extensions own the other keys.
+
+`<agent-dir>` defaults to `~/.pi/agent` and can be set with `PI_CODING_AGENT_DIR`. Pi merges supported settings from a trusted project's `.pi/settings.json` over user settings. Extensions that read their own files follow their own rules. Run `/reload` after editing `settings.json`.
+
+| What you want to change                                                | Where to change it                                                                                                                                         |
+| ---------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Theme, thinking display, and project trust                             | `theme`, `hideThinkingBlock`, and `defaultProjectTrust` in `<agent-dir>/settings.json`. Trust is user-only; `ask` prompts when no trust decision is saved. |
+| Startup model and thinking, model cycling, tool defaults, package list | `<agent-dir>/settings.json`                                                                                                                                |
+| Model and provider definitions                                         | `<agent-dir>/models.json`                                                                                                                                  |
+| Response style                                                         | `outputStyle` in `settings.json`; Markdown in `<agent-dir>/output-styles/`                                                                                 |
+| Status footer                                                          | `/powerline` for toggles and presets; `powerline` in `<agent-dir>/settings.json` for more options                                                          |
+| Subagent availability, models, and effort                              | `subagents` in `<agent-dir>/settings.json`; see [subagent policy](subagents.md)                                                                            |
+| System One decision provider                                           | `/so config` or `<agent-dir>/pi-system-one.json`; `/so status` shows the current mode                                                                      |
+| Language servers and web access                                        | `<agent-dir>/lsp.json` and `<agent-dir>/web-search.json`, respectively                                                                                     |
+| Session focus, todo display, continuation after compaction             | `/goal`, `/todos`, `/auto-continue`; these do not edit `settings.json`                                                                                     |
+
 ## Session goals
 
 - `/goal <text>` sets or replaces the session's focus.
@@ -42,9 +60,7 @@ Pi uses pinned `pi-subagents` workers with Jev risk and model routing. See [suba
 
 ## Output styles
 
-The user-level `outputStyle` setting selects an optional markdown output style by
-filename. Store style files in `<agent-dir>/output-styles/`; Pi's agent directory
-defaults to `~/.pi/agent` and can be set with `PI_CODING_AGENT_DIR`.
+The `outputStyle` setting selects an optional Markdown output style by filename. A trusted project's `.pi/settings.json` can override the user selection, but Pi always looks for the selected file in `<agent-dir>/output-styles/`.
 
 For example, add this to `<agent-dir>/settings.json`:
 
@@ -54,12 +70,4 @@ For example, add this to `<agent-dir>/settings.json`:
 }
 ```
 
-Then create `<agent-dir>/output-styles/concise.md`. The style is loaded into its
-own `output-style` system-prompt section before each request, so edits take
-effect on the next request without restarting Pi. Omitting `outputStyle` leaves
-the prompt unchanged. Only a plain `.md` filename is accepted; paths and
-symlinks resolving outside `output-styles` are rejected. A missing or invalid
-style produces a throttled warning and does not replace the existing prompt.
-
-This setting is read from Pi's effective settings, so normal Pi settings merging
-applies; no separate project-specific style key is provided.
+Then create `<agent-dir>/output-styles/concise.md`. Edits to that Markdown file apply on the next request. If you change the selected filename in `settings.json`, run `/reload`. Omitting `outputStyle` leaves the prompt unchanged. Only a plain `.md` filename is accepted; paths and symlinks resolving outside `output-styles` are rejected. A missing or invalid style produces a throttled warning and does not replace the existing prompt.
