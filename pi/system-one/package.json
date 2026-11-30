@@ -32,7 +32,13 @@
   "peerDependencies": {
     "@earendil-works/pi-tui": "*",
     "@earendil-works/pi-coding-agent": "*",
-    "typebox": "*"
+    "typebox": "*",
+    "pi-subagents": ">=0.90.0"
+  },
+  "peerDependenciesMeta": {
+    "pi-subagents": {
+      "optional": true
+    }
   },
   "pi": {
     "extensions": [

@@ -8,9 +8,9 @@ export const WORKER_MODEL_PRIORITY = [
 ] as const;
 
 export const PLANNER_MODEL_PRIORITY = [
-  "litellm/chatgpt/gpt-6.2-astra",
   "litellm/openrouter/gpt-6-luna",
   "litellm/openrouter/deepseek-v4-flash",
+  "litellm/chatgpt/gpt-6.2-astra",
   "litellm/chatgpt/gpt-6.2-sol",
   "litellm/chatgpt/gpt-6-luna",
   "litellm/unsloth/qwen-3.8",
@@ -19,9 +19,28 @@ export const PLANNER_MODEL_PRIORITY = [
 export const PLANNER_MODEL = PLANNER_MODEL_PRIORITY[0];
 export const RISK_THRESHOLD = 0.7;
 
+function validActionAnswer(
+  answer: SubagentPolicyAnswers["action"],
+): answer is { type: "choice"; choice: "allow" | "planner" | "deny"; confidence: number } {
+  return answer?.type === "choice" &&
+    (answer.choice === "allow" || answer.choice === "planner" || answer.choice === "deny") &&
+    typeof answer.confidence === "number" &&
+    Number.isFinite(answer.confidence) &&
+    answer.confidence >= 0 &&
+    answer.confidence <= 1;
+}
+
+function highestHealthyModel<T extends string>(
+  priority: readonly T[],
+  healthyModels?: ReadonlySet<string>,
+): T | undefined {
+  if (!healthyModels) return undefined;
+  return priority.find((model) => healthyModels.has(model));
+}
+
 export type SubagentPolicyAnswers = {
   risk?: { type?: unknown; score?: unknown; confidence?: unknown };
-  worker_model?: { type?: unknown; choice?: unknown; confidence?: unknown };
+  action?: { type?: unknown; choice?: unknown; confidence?: unknown };
 };
 
 export type SubagentPolicyResult =
@@ -39,6 +58,7 @@ export function decideSubagentPolicy(
   input: Record<string, unknown>,
   answers?: SubagentPolicyAnswers,
   approvedPlan = false,
+  healthyModels?: ReadonlySet<string>,
 ): SubagentPolicyResult {
   const safeControlActions = new Set([
     "list",
@@ -50,13 +70,26 @@ export function decideSubagentPolicy(
     "stop",
   ]);
   if (typeof input.action === "string") {
-    return safeControlActions.has(input.action)
+    if (!safeControlActions.has(input.action))
+      return { kind: "block", reason: "Jev routing blocks this subagent management action." };
+    if (!answers) return { kind: "pending" };
+    const risk = answers.risk;
+    if (
+      risk?.type !== "score" ||
+      typeof risk.score !== "number" ||
+      !Number.isFinite(risk.score) ||
+      risk.score < 0 ||
+      risk.score > 1 ||
+      typeof risk.confidence !== "number" ||
+      !Number.isFinite(risk.confidence) ||
+      risk.confidence < 0 ||
+      risk.confidence > 1 ||
+      risk.score >= RISK_THRESHOLD ||
+      !validActionAnswer(answers.action)
+    ) return { kind: "block", reason: "Jev returned invalid or high-risk management guidance. The request was blocked." };
+    return safeControlActions.has(input.action) && answers.action.choice === "allow"
       ? { kind: "pass" }
-      : {
-          kind: "block",
-          reason:
-            "Jev routing blocks subagent actions that can start or change work. Use one scored single-agent call instead.",
-        };
+      : { kind: "block", reason: "Jev routing blocks this subagent management action." };
   }
 
   const hasComposite =
@@ -72,7 +105,8 @@ export function decideSubagentPolicy(
     };
   }
 
-  if (typeof input.agent !== "string") return { kind: "pass" };
+  if (typeof input.agent !== "string" || input.agent.trim() === "")
+    return { kind: "block", reason: "Jev routing requires an explicit agent name." };
   if (typeof input.task !== "string" || input.task.trim() === "") {
     return {
       kind: "block",
@@ -91,7 +125,9 @@ export function decideSubagentPolicy(
     risk.score < 0 ||
     risk.score > 1 ||
     typeof risk.confidence !== "number" ||
-    !Number.isFinite(risk.confidence)
+    !Number.isFinite(risk.confidence) ||
+    risk.confidence < 0 ||
+    risk.confidence > 1
   ) {
     return {
       kind: "block",
@@ -100,15 +136,17 @@ export function decideSubagentPolicy(
     };
   }
 
-  if (risk.score >= RISK_THRESHOLD && !approvedPlan) {
-    const requestedPlannerModel = input.model;
-    const model =
-      typeof requestedPlannerModel === "string" &&
-      PLANNER_MODEL_PRIORITY.includes(
-        requestedPlannerModel as (typeof PLANNER_MODEL_PRIORITY)[number],
-      )
-        ? (requestedPlannerModel as (typeof PLANNER_MODEL_PRIORITY)[number])
-        : PLANNER_MODEL;
+  if (!validActionAnswer(answers.action)) {
+    return { kind: "block", reason: "Jev returned an invalid action decision. No child was started." };
+  }
+  if (answers.action.choice === "deny") {
+    return { kind: "block", reason: "Jev denied this child launch." };
+  }
+
+  if ((risk.score >= RISK_THRESHOLD && !approvedPlan) || answers.action.choice === "planner") {
+    const model = highestHealthyModel(PLANNER_MODEL_PRIORITY, healthyModels);
+    if (!model)
+      return { kind: "block", reason: "No approved planner model is currently healthy. No child was started." };
     return {
       kind: "planner",
       model,
@@ -121,41 +159,32 @@ export function decideSubagentPolicy(
     };
   }
 
-  const worker = answers?.worker_model;
-  if (
-    worker?.type !== "choice" ||
-    typeof worker.choice !== "string" ||
-    !WORKER_MODEL_PRIORITY.includes(
-      worker.choice as (typeof WORKER_MODEL_PRIORITY)[number],
-    ) ||
-    typeof worker.confidence !== "number" ||
-    !Number.isFinite(worker.confidence)
-  ) {
-    return {
-      kind: "block",
-      reason:
-        "Jev did not select a valid approved worker model. No child was started.",
-    };
+  if (answers.action.choice !== "allow") {
+    return { kind: "block", reason: "Jev did not authorize this child launch." };
   }
-
-  return {
-    kind: "worker",
-    model: worker.choice as (typeof WORKER_MODEL_PRIORITY)[number],
-  };
+  const model = highestHealthyModel(WORKER_MODEL_PRIORITY, healthyModels);
+  if (!model)
+    return { kind: "block", reason: "No approved worker model is currently healthy. No child was started." };
+  return { kind: "worker", model };
 }
 
 export async function routeSubagentCall(
   input: Record<string, unknown>,
-  judge: (input: Record<string, unknown>) => Promise<SubagentPolicyAnswers>,
+  judge: (
+    input: Record<string, unknown>,
+    healthyModels: ReadonlySet<string> | undefined,
+  ) => Promise<SubagentPolicyAnswers>,
+  getHealthyModels?: () => Promise<ReadonlySet<string>>,
 ): Promise<{ block: true; reason: string } | undefined> {
   const initial = decideSubagentPolicy(input);
   if (initial.kind !== "pending") return applySubagentPolicy(input, initial);
 
-  const answers = await judge(input);
+  const healthyModels = await getHealthyModels?.();
+  const answers = await judge(input, healthyModels);
   const approvedPlan = input.label === "plan reviewed";
   return applySubagentPolicy(
     input,
-    decideSubagentPolicy(input, answers, approvedPlan),
+    decideSubagentPolicy(input, answers, approvedPlan, healthyModels),
   );
 }
 

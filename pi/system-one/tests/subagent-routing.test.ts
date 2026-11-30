@@ -7,9 +7,6 @@ import piSystemOneExtension from "../src/extension.ts";
 import { WORKER_MODEL_PRIORITY } from "../src/subagent-policy.ts";
 
 function response(score: number, confidence = 0.95) {
-  const probabilities = Object.fromEntries(
-    WORKER_MODEL_PRIORITY.map((model, index) => [model, index === 0 ? 1 : 0]),
-  );
   return {
     answers: {
       risk: {
@@ -19,19 +16,20 @@ function response(score: number, confidence = 0.95) {
         probabilities: { "0": 1, "1": 0 },
         legend: { "0": "Routine", "1": "High" },
       },
-      worker_model: {
+      action: {
         type: "choice",
-        choice: WORKER_MODEL_PRIORITY[0],
+        choice: "allow",
         confidence,
-        probabilities,
+        probabilities: { allow: 1, planner: 0, deny: 0 },
       },
     },
   };
 }
 
-function registerHandlers() {
-  const handlers: Record<string, ((event: never, ctx: never) => unknown)[]> =
-    {};
+function registerHandlers(
+  registerChildPolicy: (sessionId: string, extensionPath: string) => Promise<{ dispose(): void }> = async () => ({ dispose: () => {} }),
+) {
+  const handlers: Record<string, ((event: never, ctx: never) => unknown)[]> = {};
   piSystemOneExtension({
     registerTool: () => {},
     registerCommand: () => {},
@@ -39,8 +37,15 @@ function registerHandlers() {
       handlers[name] ??= [];
       handlers[name].push(handler);
     },
-  } as never);
+  } as never, { registerChildPolicy });
   return handlers;
+}
+
+async function enableChildPolicy(handlers: ReturnType<typeof registerHandlers>) {
+  await handlers.session_start?.at(-1)?.({ reason: "startup" } as never, {
+    sessionManager: { getSessionId: () => "parent-session" },
+    ui: { notify: () => {} },
+  } as never);
 }
 
 describe("System One subagent tool gate", () => {
@@ -68,18 +73,18 @@ describe("System One subagent tool gate", () => {
       process.env.PI_CODING_AGENT_DIR = dir;
 
       const handlers = registerHandlers();
-      let calls = 0;
+      await enableChildPolicy(handlers);
+      const paths: string[] = [];
       globalThis.fetch = (async (url, options) => {
-        calls++;
+        paths.push(String(url));
+        assert.equal(new Headers(options?.headers).get("authorization"), "Bearer test-key");
+        if (String(url) === "https://router.example/health")
+          return new Response(JSON.stringify({ healthy_endpoints: [{ model: "openrouter/gpt-6-luna" }] }));
         assert.equal(String(url), "https://router.example/v1/systemone");
-        assert.equal(
-          new Headers(options?.headers).get("authorization"),
-          "Bearer test-key",
-        );
         return new Response(JSON.stringify(response(0.2, 0.01)), { status: 200 });
       }) as typeof fetch;
 
-      const input = { agent: "worker", task: "Read and summarize one file." };
+      const input: Record<string, unknown> = { agent: "worker", task: "Read and summarize one file." };
       const result = await handlers.tool_call.at(-1)?.(
         { toolName: "subagent", input } as never,
         {
@@ -91,7 +96,7 @@ describe("System One subagent tool gate", () => {
       );
 
       assert.equal(result, undefined);
-      assert.equal(calls, 1);
+      assert.deepEqual(paths, ["https://router.example/health", "https://router.example/v1/systemone"]);
       assert.equal(input.model, WORKER_MODEL_PRIORITY[0]);
       assert.equal(input.async, true);
       assert.equal(
@@ -99,6 +104,51 @@ describe("System One subagent tool gate", () => {
         "user",
       );
       assert.equal((input.options as Record<string, unknown>).context, "fresh");
+    } finally {
+      globalThis.fetch = originalFetch;
+      if (originalDir === undefined) delete process.env.PI_CODING_AGENT_DIR;
+      else process.env.PI_CODING_AGENT_DIR = originalDir;
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("blocks child launches if required child policy registration fails", async () => {
+    const handlers = registerHandlers(async () => { throw new Error("registration failed"); });
+    await enableChildPolicy(handlers);
+    const result = await handlers.tool_call.at(-1)?.(
+      { toolName: "subagent", input: { agent: "worker", task: "Do work" } } as never,
+      {} as never,
+    ) as { block?: boolean; reason?: string } | undefined;
+    assert.equal(result?.block, true);
+    assert.match(result?.reason ?? "", /Required child-session action policy is unavailable/);
+  });
+
+  it("gates ordinary tool calls with an explicit risk and action decision", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "so-action-gate-"));
+    const originalDir = process.env.PI_CODING_AGENT_DIR;
+    const originalFetch = globalThis.fetch;
+    try {
+      const keyPath = join(dir, "router.key");
+      writeFileSync(keyPath, "test-key\n");
+      writeFileSync(join(dir, "pi-system-one.json"), JSON.stringify({
+        mode: "model",
+        default: { provider: "litellm", model: "openrouter/jev-1.14" },
+        providers: { litellm: { baseUrl: "https://router.example/v1", apiKeyFile: keyPath, models: [{ id: "openrouter/jev-1.14" }] } },
+      }));
+      process.env.PI_CODING_AGENT_DIR = dir;
+      const handlers = registerHandlers();
+      globalThis.fetch = (async () => new Response(JSON.stringify(response(0.2)), { status: 200 })) as typeof fetch;
+      const result = await handlers.tool_call.at(-1)?.(
+        { toolName: "read", input: { path: "README.md" } } as never,
+        {
+          cwd: "/repo",
+          model: { id: "main", provider: "litellm" },
+          modelRegistry: {},
+          signal: undefined,
+          sessionManager: { getBranch: () => [{ type: "message", message: { role: "user", content: "Read README" } }] },
+        } as never,
+      );
+      assert.equal(result, undefined);
     } finally {
       globalThis.fetch = originalFetch;
       if (originalDir === undefined) delete process.env.PI_CODING_AGENT_DIR;
@@ -115,7 +165,7 @@ describe("System One subagent tool gate", () => {
     )) as { block?: boolean; reason?: string } | undefined;
 
     assert.equal(result?.block, true);
-    assert.match(result?.reason ?? "", /individually scored direct children/);
+    assert.match(result?.reason ?? "", /separately judged direct child calls/);
   });
 
   it("blocks launches when Jev cannot answer, without starting a child", async () => {
@@ -142,8 +192,11 @@ describe("System One subagent tool gate", () => {
       process.env.PI_CODING_AGENT_DIR = dir;
 
       const handlers = registerHandlers();
-      globalThis.fetch = (async () =>
-        new Response("unavailable", { status: 429 })) as typeof fetch;
+      await enableChildPolicy(handlers);
+      globalThis.fetch = (async (url) =>
+        String(url).endsWith("/health")
+          ? new Response(JSON.stringify({ healthy_endpoints: [{ model: "openrouter/gpt-6-luna" }] }))
+          : new Response("unavailable", { status: 429 })) as typeof fetch;
 
       const result = (await handlers.tool_call.at(-1)?.(
         {
@@ -159,7 +212,7 @@ describe("System One subagent tool gate", () => {
       )) as { block?: boolean; reason?: string } | undefined;
 
       assert.equal(result?.block, true);
-      assert.match(result?.reason ?? "", /No child was started/);
+      assert.match(result?.reason ?? "", /blocked/);
     } finally {
       globalThis.fetch = originalFetch;
       if (originalDir === undefined) delete process.env.PI_CODING_AGENT_DIR;

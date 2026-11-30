@@ -1156,9 +1156,9 @@ export function buildSystemOneTool(deps: {
 
       "Use system_one when you need to make fast decisions in bulk",
 
-      "When the pi-subagents tool is available, each single-child launch is automatically scored by Jev; do not provide a worker model yourself. Keep ordinary launches as single children. Confidence values have no minimum threshold; risk scores and worker-model selections must still be valid. For a task with risk at least 0.70, the router replaces the requested child with a planning-only handoff to litellm/chatgpt/gpt-6.2-astra. Read and assess that plan before deciding whether to implement it. Only then label a later implementation call exactly `plan reviewed`; this records the main session's review, not separate user approval. If Jev is unavailable or returns missing or invalid decision data, no worker starts.",
+      "System One routes each new user task and gates every Pi tool call before execution, except the system_one decision tool itself. Missing configuration, failed calls, or malformed decision data block the action. Use separate single-child calls for parallel work; workflow scripts, task arrays, chains, and nested workflow launches are blocked. A high-risk child launch is rewritten to a planning-only handoff. The router chooses the highest-priority model that LiteLLM currently reports healthy; health is not a quota guarantee. After reading the planner's output, reassess any next tool call. A `plan reviewed` label records that the parent reviewed a plan; it is not a human approval or a bypass for project approval rules.",
 
-      "Do not use parallel task arrays, chains, or workflow scripts with subagent: Jev routing currently approves one child per call. To run workers in parallel, make separate single-child calls in the same assistant turn; each is scored and routed independently.",
+      "Do not use parallel task arrays, chains, or workflow scripts with subagent. To run independent workers in parallel, make separate single-child calls in the same assistant turn; each is judged and routed independently.",
     ],
 
     prepareArguments: (args) => prepareSystemOneArgs(args),
