@@ -61,6 +61,23 @@
         "litellm/unsloth/qwen-3.8"
       ]
     },
+    "modelEffort": {
+      "explorer": [
+        { "model": "litellm/chatgpt/gpt-6-luna", "levels": ["medium", "high"] },
+        {
+          "model": "litellm/openrouter/gpt-6-luna",
+          "levels": ["medium", "high"]
+        }
+      ],
+      "worker": [
+        { "model": "litellm/chatgpt/gpt-6.2-sol", "levels": ["low", "medium"] },
+        { "model": "litellm/chatgpt/gpt-6-luna", "levels": ["medium", "high"] },
+        {
+          "model": "litellm/openrouter/gpt-6-luna",
+          "levels": ["medium", "high"]
+        }
+      ]
+    },
     "agentOverrides": {
       "explorer": {
         "tools": ["read", "ls"],

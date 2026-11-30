@@ -19,6 +19,64 @@ export const PLANNER_MODEL_PRIORITY = [
 export const PLANNER_MODEL = PLANNER_MODEL_PRIORITY[0];
 export const RISK_THRESHOLD = 0.7;
 
+const THINKING_LEVELS = ["off", "minimal", "low", "medium", "high", "xhigh", "max"] as const;
+type ThinkingLevel = (typeof THINKING_LEVELS)[number];
+type ModelEffort = { model: string; levels: ThinkingLevel[] };
+export type ModelEffortRules = ReadonlyMap<string, readonly ModelEffort[]>;
+type EffortPolicy = {
+  rules: ModelEffortRules;
+  supports: (model: string, level: ThinkingLevel) => boolean;
+};
+
+export function parseModelEffortRules(raw: unknown): ModelEffortRules {
+  const rules = new Map<string, ModelEffort[]>();
+  if (raw === undefined) return rules;
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+    throw new Error("Invalid subagents.modelEffort: expected an object keyed by agent name.");
+  }
+  for (const [agent, entries] of Object.entries(raw)) {
+    if (!agent || agent.trim() !== agent || !Array.isArray(entries) || !entries.length ||
+        !entries.every((entry): entry is ModelEffort =>
+          entry && typeof entry.model === "string" && /^[^\s/:*]+\/[^\s:*]+$/.test(entry.model) &&
+          Array.isArray(entry.levels) && entry.levels.length > 0 &&
+          entry.levels.every((level: ThinkingLevel) => THINKING_LEVELS.includes(level)))) {
+      throw new Error(`Invalid subagents.modelEffort entry for ${agent || "(empty agent name)"}: expected model IDs and non-empty levels.`);
+    }
+    rules.set(agent, entries);
+  }
+  return rules;
+}
+
+function selectModelEffort(
+  agent: string,
+  risk: number,
+  priority: readonly string[],
+  healthyModels?: ReadonlySet<string>,
+  effort?: EffortPolicy,
+): { model: string; thinking?: ThinkingLevel } | undefined {
+  const entries = effort?.rules.get(agent);
+  if (!entries) {
+    const model = priority.find((candidate) => healthyModels?.has(candidate));
+    return model ? { model, thinking: thinkingForModel(model, risk) } : undefined;
+  }
+  for (const { model, levels } of entries) {
+    if (!healthyModels?.has(model)) continue;
+    const supported = THINKING_LEVELS.filter((level) => levels.includes(level) && effort?.supports(model, level));
+    const thinking = risk < 0.4 ? supported[0] : supported.at(-1);
+    if (thinking) return { model, thinking };
+  }
+  return undefined;
+}
+
+function unavailableModel(agent: string, fallbackRole: string, effort?: EffortPolicy): SubagentPolicyResult {
+  return {
+    kind: "block",
+    reason: effort?.rules.has(agent)
+      ? `No healthy model supports an allowed thinking level for ${agent}. No child was started.`
+      : `No approved ${fallbackRole} model is currently healthy. No child was started.`,
+  };
+}
+
 function validActionAnswer(
   answer: SubagentPolicyAnswers["action"],
 ): answer is { type: "choice"; choice: "allow" | "planner" | "deny"; confidence: number } {
@@ -40,14 +98,6 @@ function thinkingForModel(
   return undefined;
 }
 
-function highestHealthyModel<T extends string>(
-  priority: readonly T[],
-  healthyModels?: ReadonlySet<string>,
-): T | undefined {
-  if (!healthyModels) return undefined;
-  return priority.find((model) => healthyModels.has(model));
-}
-
 export type SubagentPolicyAnswers = {
   risk?: { type?: unknown; score?: unknown; confidence?: unknown };
   action?: { type?: unknown; choice?: unknown; confidence?: unknown };
@@ -59,13 +109,13 @@ export type SubagentPolicyResult =
   | { kind: "block"; reason: string }
   | {
       kind: "worker";
-      model: (typeof WORKER_MODEL_PRIORITY)[number];
-      thinking?: "low" | "medium";
+      model: string;
+      thinking?: ThinkingLevel;
     }
   | {
       kind: "planner";
-      model: (typeof PLANNER_MODEL_PRIORITY)[number];
-      thinking?: "low" | "medium";
+      model: string;
+      thinking?: ThinkingLevel;
       task: string;
     };
 
@@ -74,6 +124,7 @@ export function decideSubagentPolicy(
   answers?: SubagentPolicyAnswers,
   approvedPlan = false,
   healthyModels?: ReadonlySet<string>,
+  effort?: EffortPolicy,
 ): SubagentPolicyResult {
   const safeControlActions = new Set([
     "list",
@@ -159,13 +210,11 @@ export function decideSubagentPolicy(
   }
 
   if ((risk.score >= RISK_THRESHOLD && !approvedPlan) || answers.action.choice === "planner") {
-    const model = highestHealthyModel(PLANNER_MODEL_PRIORITY, healthyModels);
-    if (!model)
-      return { kind: "block", reason: "No approved planner model is currently healthy. No child was started." };
+    const selection = selectModelEffort("planner", risk.score, PLANNER_MODEL_PRIORITY, healthyModels, effort);
+    if (!selection) return unavailableModel("planner", "planner", effort);
     return {
       kind: "planner",
-      model,
-      thinking: thinkingForModel(model, risk.score),
+      ...selection,
       task: [
         "Planning-only handoff. Do not edit files, run commands, or start other agents.",
         "Analyze the task and return a concrete plan, key risks, assumptions, and verification steps for the parent to review.",
@@ -178,10 +227,9 @@ export function decideSubagentPolicy(
   if (answers.action.choice !== "allow") {
     return { kind: "block", reason: "Jev did not authorize this child launch." };
   }
-  const model = highestHealthyModel(WORKER_MODEL_PRIORITY, healthyModels);
-  if (!model)
-    return { kind: "block", reason: "No approved worker model is currently healthy. No child was started." };
-  return { kind: "worker", model, thinking: thinkingForModel(model, risk.score) };
+  const selection = selectModelEffort(input.agent, risk.score, WORKER_MODEL_PRIORITY, healthyModels, effort);
+  if (!selection) return unavailableModel(input.agent, "worker", effort);
+  return { kind: "worker", ...selection };
 }
 
 export async function routeSubagentCall(
@@ -191,6 +239,7 @@ export async function routeSubagentCall(
     healthyModels: ReadonlySet<string> | undefined,
   ) => Promise<SubagentPolicyAnswers>,
   getHealthyModels?: () => Promise<ReadonlySet<string>>,
+  effort?: EffortPolicy,
 ): Promise<{ block: true; reason: string } | undefined> {
   const initial = decideSubagentPolicy(input);
   if (initial.kind !== "pending") return applySubagentPolicy(input, initial);
@@ -200,7 +249,7 @@ export async function routeSubagentCall(
   const approvedPlan = input.label === "plan reviewed";
   return applySubagentPolicy(
     input,
-    decideSubagentPolicy(input, answers, approvedPlan, healthyModels),
+    decideSubagentPolicy(input, answers, approvedPlan, healthyModels, effort),
   );
 }
 

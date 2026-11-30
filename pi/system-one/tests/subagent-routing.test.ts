@@ -28,9 +28,11 @@ function response(score: number, confidence = 0.95) {
 
 function registerHandlers(
   registerChildPolicy: ((sessionId: string, extensionPath: string) => Promise<{ dispose(): void }>) | null = async () => ({ dispose: () => {} }),
+  settings: { subagents?: { modelEffort?: unknown } } = {},
 ) {
   const handlers: Record<string, ((event: never, ctx: never) => unknown)[]> = {};
   piSystemOneExtension({
+    getSettings: () => settings,
     registerTool: () => {},
     registerCommand: () => {},
     on: (name: string, handler: (event: never, ctx: never) => unknown) => {
@@ -136,12 +138,70 @@ describe("System One subagent tool gate", () => {
         "user",
       );
       assert.equal((input.options as Record<string, unknown>).context, "fresh");
+
+      const scoped = registerHandlers(undefined, { subagents: { modelEffort: {
+        explorer: [
+          { model: "litellm/chatgpt/gpt-6-luna", levels: ["medium", "high"] },
+          { model: "litellm/openrouter/gpt-6-luna", levels: ["medium", "high"] },
+        ],
+        worker: [{ model: "litellm/chatgpt/gpt-6.2-sol", levels: ["low", "medium"] }],
+        planner: [{ model: "litellm/openrouter/gpt-6-luna", levels: ["high"] }],
+      } } });
+      await enableChildPolicy(scoped);
+      let healthy = ["chatgpt/gpt-6-luna", "openrouter/gpt-6-luna", "chatgpt/gpt-6.2-sol"];
+      let score = 0.2;
+      let thinkingLevelMap = {};
+      globalThis.fetch = (async (url) => String(url).endsWith("/health")
+        ? new Response(JSON.stringify({ healthy_endpoints: healthy.map((model) => ({ model })) }))
+        : new Response(JSON.stringify(response(score)))) as typeof fetch;
+      const call = async (agent: string) => {
+        const input = { agent, task: "Read a file", model: "litellm/unsloth/qwen-3.8:max" };
+        const verdict = await scoped.tool_call.at(-1)?.({ toolName: "subagent", input } as never, {
+          cwd: "/repo",
+          modelRegistry: { find: () => ({ reasoning: true, thinkingLevelMap }) },
+        } as never);
+        return { input, verdict };
+      };
+      assert.equal((await call("explorer")).input.model, "litellm/chatgpt/gpt-6-luna:medium");
+      assert.equal((await call("worker")).input.model, "litellm/chatgpt/gpt-6.2-sol:low");
+      score = 0.5;
+      assert.equal((await call("explorer")).input.model, "litellm/chatgpt/gpt-6-luna:high");
+      thinkingLevelMap = { high: null };
+      assert.equal((await call("explorer")).input.model, "litellm/chatgpt/gpt-6-luna:medium");
+      thinkingLevelMap = {};
+      score = 0.8;
+      const redirected = await call("worker");
+      assert.equal(redirected.input.agent, "planner");
+      assert.equal(redirected.input.model, "litellm/openrouter/gpt-6-luna:high");
+      score = 0.2;
+      healthy = ["openrouter/gpt-6-luna", "chatgpt/gpt-6.2-astra"];
+      // Restart routing to discard the health snapshot before testing unavailable models.
+      const fresh = registerHandlers(undefined, { subagents: { modelEffort: {
+        worker: [{ model: "litellm/chatgpt/gpt-6.2-sol", levels: ["low", "medium"] }],
+      } } });
+      await enableChildPolicy(fresh);
+      const blocked = await fresh.tool_call.at(-1)?.({ toolName: "subagent", input: { agent: "worker", task: "Edit a file" } } as never, {} as never);
+      assert.deepEqual(blocked, { block: true, reason: "No healthy model supports an allowed thinking level for worker. No child was started." });
     } finally {
       globalThis.fetch = originalFetch;
       if (originalDir === undefined) delete process.env.PI_CODING_AGENT_DIR;
       else process.env.PI_CODING_AGENT_DIR = originalDir;
       rmSync(dir, { recursive: true, force: true });
     }
+  });
+
+  it("blocks launches with an invalid model effort rule", async () => {
+    const handlers = registerHandlers(undefined, { subagents: { modelEffort: {
+      explorer: [{ model: "litellm/chatgpt/gpt-6-luna", levels: ["medium-high"] }],
+    } } });
+    await enableChildPolicy(handlers);
+    const result = await handlers.tool_call.at(-1)?.({
+      toolName: "subagent", input: { agent: "explorer", task: "Read a file" },
+    } as never, {} as never);
+    assert.deepEqual(result, {
+      block: true,
+      reason: "Invalid subagents.modelEffort entry for explorer: expected model IDs and non-empty levels. No child was started.",
+    });
   });
 
   it("blocks child launches if required child policy registration fails", async () => {

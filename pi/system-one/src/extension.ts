@@ -1,6 +1,7 @@
 // pi-system-one/src/extension.ts
 
 import { createRequire } from "node:module";
+import { getSupportedThinkingLevels } from "@earendil-works/pi-ai";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import {
@@ -15,6 +16,7 @@ import { installAutomaticDecisionAdvice } from "./auto-advisor.ts";
 import { SystemOne } from "../system-one-core/src/index.ts";
 import { resolveSessionProvider } from "./provider.ts";
 import {
+  parseModelEffortRules,
   routeSubagentCall,
   WORKER_MODEL_PRIORITY,
   PLANNER_MODEL_PRIORITY,
@@ -86,7 +88,7 @@ export function installSubagentRouting(
   let healthResolverKey = "";
 
   const sessionConfig = () => store.session ?? createSessionConfig(process.env);
-  const aliases = (): Record<string, string> => {
+  const aliases = (models: ReadonlySet<string>): Record<string, string> => {
     const raw = process.env.SYSTEM_ONE_MODEL_HEALTH_ALIASES;
     if (!raw) return {};
     const parsed: unknown = JSON.parse(raw);
@@ -95,7 +97,7 @@ export function installSubagentRouting(
     const result: Record<string, string> = {};
     for (const [model, alias] of Object.entries(parsed)) {
       if (
-        ![...WORKER_MODEL_PRIORITY, ...PLANNER_MODEL_PRIORITY].includes(model as never) ||
+        !models.has(model) ||
         typeof alias !== "string" ||
         !alias.trim()
       ) throw new Error("Invalid model health alias map.");
@@ -103,7 +105,7 @@ export function installSubagentRouting(
     }
     return result;
   };
-  const eligibleModels = async (signal?: AbortSignal): Promise<ReadonlySet<string>> => {
+  const eligibleModels = async (models: ReadonlySet<string>, signal?: AbortSignal): Promise<ReadonlySet<string>> => {
     const session = sessionConfig();
     const endpoint = session.decisionModel?.providers.litellm;
     if (!endpoint) throw new Error("LiteLLM model health is not configured.");
@@ -124,9 +126,9 @@ export function installSubagentRouting(
       healthResolverKey = resolverKey;
     }
     const healthy = await healthResolver!.healthyModels(signal);
-    const map = aliases();
+    const map = aliases(models);
     return new Set(
-      [...WORKER_MODEL_PRIORITY, ...PLANNER_MODEL_PRIORITY].filter((model) =>
+      [...models].filter((model) =>
         isModelHealthy(model, healthy, map),
       ),
     );
@@ -235,6 +237,18 @@ export function installSubagentRouting(
 
     try {
       if (event.toolName === "subagent") {
+        const launch = typeof event.input.action !== "string";
+        let rules: ReturnType<typeof parseModelEffortRules>;
+        try {
+          const settings = launch ? pi.getSettings() as { subagents?: { modelEffort?: unknown } } : {};
+          rules = parseModelEffortRules(settings.subagents?.modelEffort);
+        } catch (error) {
+          return { block: true, reason: `${(error as Error).message} No child was started.` };
+        }
+        const models = new Set<string>([...WORKER_MODEL_PRIORITY, ...PLANNER_MODEL_PRIORITY]);
+        for (const entries of rules.values()) {
+          for (const { model } of entries) models.add(model);
+        }
         const block = await routeSubagentCall(
           event.input,
           async (input, healthyModels) => {
@@ -254,9 +268,14 @@ export function installSubagentRouting(
             }, { signal: ctx.signal });
             return response.answers as SubagentPolicyAnswers;
           },
-          typeof event.input.action === "string" ? undefined : () => eligibleModels(ctx.signal),
+          launch ? () => eligibleModels(models, ctx.signal) : undefined,
+          { rules, supports: (name, level) => {
+            const slash = name.indexOf("/");
+            const model = ctx.modelRegistry.find(name.slice(0, slash), name.slice(slash + 1));
+            return !!model && model.api !== "pi-virtual" && getSupportedThinkingLevels(model).includes(level);
+          } },
         );
-        if (!block && typeof event.input.action !== "string" && typeof event.input.model === "string" &&
+        if (!block && launch && !rules.has(String(event.input.agent)) && typeof event.input.model === "string" &&
             event.input.model.startsWith("litellm/chatgpt/")) {
           event.input.model = event.input.model.replace("litellm/", "litellm/quota/");
         }
