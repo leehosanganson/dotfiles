@@ -36,20 +36,20 @@ describe("extension resources", () => {
           handlers[name] ??= [];
           handlers[name].push(handler);
         },
-      } as never);
+      } as never, {
+        registerChildPolicy: async () => ({ dispose: () => {} }),
+      });
       let warning = "";
-      for (const handler of handlers.session_start) {
-        handler(
-          { reason: "startup" } as never,
-          {
-            ui: {
-              notify: (message: string) => {
-                warning = message;
-              },
+      handlers.session_start[0]?.(
+        { reason: "startup" } as never,
+        {
+          ui: {
+            notify: (message: string) => {
+              warning = message;
             },
-          } as never,
-        );
-      }
+          },
+        } as never,
+      );
       assert.match(warning, /Ignoring saved settings/);
       assert.doesNotMatch(warning, /Bearer|secret-token/);
     } finally {
