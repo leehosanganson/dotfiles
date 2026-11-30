@@ -198,7 +198,7 @@ export function decideSubagentPolicy(
     return {
       kind: "block",
       reason:
-        "Jev returned missing or invalid risk data. No child was started. Please clarify the task or choose the route yourself.",
+        "Jev returned missing or invalid risk data. No child was started.",
     };
   }
 

@@ -50,6 +50,13 @@ async function enableChildPolicy(handlers: ReturnType<typeof registerHandlers>) 
   } as never);
 }
 
+function assertBlocked(result: unknown, reason: string) {
+  const block = result as { block?: boolean; reason?: string } | undefined;
+  assert.equal(block?.block, true);
+  assert.equal(block?.reason?.split("\n", 1)[0], reason);
+  assert.match(block?.reason ?? "", /Continue from existing context/);
+}
+
 describe("System One subagent tool gate", () => {
   it("registers required child extensions from the agent npm tree", async (t) => {
     const dir = mkdtempSync(join(tmpdir(), "so-subagent-registration-"));
@@ -181,7 +188,7 @@ describe("System One subagent tool gate", () => {
       } } });
       await enableChildPolicy(fresh);
       const blocked = await fresh.tool_call.at(-1)?.({ toolName: "subagent", input: { agent: "worker", task: "Edit a file" } } as never, {} as never);
-      assert.deepEqual(blocked, { block: true, reason: "No healthy model supports an allowed thinking level for worker. No child was started." });
+      assertBlocked(blocked, "No healthy model supports an allowed thinking level for worker. No child was started.");
     } finally {
       globalThis.fetch = originalFetch;
       if (originalDir === undefined) delete process.env.PI_CODING_AGENT_DIR;
@@ -198,10 +205,7 @@ describe("System One subagent tool gate", () => {
     const result = await handlers.tool_call.at(-1)?.({
       toolName: "subagent", input: { agent: "explorer", task: "Read a file" },
     } as never, {} as never);
-    assert.deepEqual(result, {
-      block: true,
-      reason: "Invalid subagents.modelEffort entry for explorer: expected model IDs and non-empty levels. No child was started.",
-    });
+    assertBlocked(result, "Invalid subagents.modelEffort entry for explorer: expected model IDs and non-empty levels. No child was started.");
   });
 
   it("blocks child launches if required child policy registration fails", async () => {
@@ -229,9 +233,14 @@ describe("System One subagent tool gate", () => {
       }));
       process.env.PI_CODING_AGENT_DIR = dir;
       const handlers = registerHandlers();
-      globalThis.fetch = (async () => new Response(JSON.stringify(response(0.2)), { status: 200 })) as typeof fetch;
-      const result = await handlers.tool_call.at(-1)?.(
-        { toolName: "read", input: { path: "README.md" } } as never,
+      const denied = response(0.2);
+      denied.answers.action.choice = "deny";
+      denied.answers.action.probabilities = { allow: 0, planner: 0, deny: 1 };
+      const verdicts = [denied, response(0.8), response(0.2)];
+      let judged = 0;
+      globalThis.fetch = (async () => Response.json(verdicts[judged++])) as typeof fetch;
+      const call = (path: string) => handlers.tool_call.at(-1)?.(
+        { toolName: "read", input: { path } } as never,
         {
           cwd: "/repo",
           model: { id: "main", provider: "litellm" },
@@ -240,7 +249,10 @@ describe("System One subagent tool gate", () => {
           sessionManager: { getBranch: () => [{ type: "message", message: { role: "user", content: "Read README" } }] },
         } as never,
       );
-      assert.equal(result, undefined);
+      assertBlocked(await call("out-of-scope.md"), "System One denied this tool call.");
+      assertBlocked(await call("sensitive.md"), "System One routed this high-risk read action to planning. If the action is still needed, seek a read-only planning review. A plan is not approval and does not authorize a retry.");
+      assert.equal(await call("README.md"), undefined);
+      assert.equal(judged, 3);
     } finally {
       globalThis.fetch = originalFetch;
       if (originalDir === undefined) delete process.env.PI_CODING_AGENT_DIR;
@@ -289,10 +301,7 @@ describe("System One subagent tool gate", () => {
       { toolName: "subagent", input } as never,
       {} as never,
     );
-    assert.deepEqual(result, {
-      block: true,
-      reason: "LiteLLM model health is unavailable (HTTP 403). No child was started.",
-    });
+    assertBlocked(result, "LiteLLM model health is unavailable (HTTP 403). No child was started.");
     assert.equal(fetch.mock.callCount(), 1);
     assert.deepEqual(input, { agent: "worker", task: "Read one file" });
   });

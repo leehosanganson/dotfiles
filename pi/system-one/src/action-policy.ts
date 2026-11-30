@@ -96,5 +96,5 @@ export function actionBlockReason(
 ): string | undefined {
   if (decision.kind === "allow") return undefined;
   if (decision.kind === "block") return decision.reason;
-  return `System One routed this high-risk ${toolName} action to planning. Do not execute it yet. Ask the read-only planner to review the proposed action, then reassess the plan before retrying.`;
+  return `System One routed this high-risk ${toolName} action to planning. If the action is still needed, seek a read-only planning review. A plan is not approval and does not authorize a retry.`;
 }

@@ -40,6 +40,18 @@ export function systemOnePromptsDir(): string {
   return join(dirname(fileURLToPath(import.meta.url)), "..", "prompts");
 }
 
+function blockWithRecovery(reason: string): { block: true; reason: string } {
+  return {
+    block: true,
+    reason: [
+      reason,
+      "This call did not run. Reassess the block against the user's goal, scope, and permissions without overriding it.",
+      "Continue from existing context or choose a materially different, authorized step that addresses the reason for the block. Do not blindly retry or bypass the block through another tool or agent. Any new tool call still goes through the normal checks.",
+      "If you cannot safely make more progress, explain what you know and what remains blocked. Ask the user only if a specific clarification or required approval would let you proceed.",
+    ].join("\n"),
+  };
+}
+
 type ChildPolicyRegistrar = (
   sessionId: string,
   extensionPath: string,
@@ -229,10 +241,10 @@ export function installSubagentRouting(
   pi.on("tool_call", async (event, ctx) => {
     if (event.toolName === "system_one") return;
     if (event.toolName === "subagent_launch") {
-      return { block: true, reason: "Workflow child starts are not permitted. Use separately judged direct child calls." };
+      return blockWithRecovery("Workflow child starts are not permitted. If delegation is still useful and authorized, use separately judged direct child calls.");
     }
     if (event.toolName === "subagent" && !childPolicyReady) {
-      return { block: true, reason: "Required child-session action policy is unavailable. No subagent was started." };
+      return blockWithRecovery("Required child-session action policy is unavailable. No subagent was started.");
     }
 
     try {
@@ -243,7 +255,7 @@ export function installSubagentRouting(
           const settings = launch ? pi.getSettings() as { subagents?: { modelEffort?: unknown } } : {};
           rules = parseModelEffortRules(settings.subagents?.modelEffort);
         } catch (error) {
-          return { block: true, reason: `${(error as Error).message} No child was started.` };
+          return blockWithRecovery(`${(error as Error).message} No child was started.`);
         }
         const models = new Set<string>([...WORKER_MODEL_PRIORITY, ...PLANNER_MODEL_PRIORITY]);
         for (const entries of rules.values()) {
@@ -279,20 +291,17 @@ export function installSubagentRouting(
             event.input.model.startsWith("litellm/chatgpt/")) {
           event.input.model = event.input.model.replace("litellm/", "litellm/quota/");
         }
-        return block;
+        return block ? blockWithRecovery(block.reason) : undefined;
       }
 
       const answers = await evaluateAction(event.toolName, event.input, ctx);
       const decision = decideAgentAction(answers);
       const reason = actionBlockReason(decision, event.toolName);
-      return reason ? { block: true, reason } : undefined;
+      return reason ? blockWithRecovery(reason) : undefined;
     } catch (error) {
-      return {
-        block: true,
-        reason: error instanceof ModelHealthHttpError
-          ? `${error.message} No child was started.`
-          : "System One routing is unavailable or returned invalid data. The tool call was blocked.",
-      };
+      return blockWithRecovery(error instanceof ModelHealthHttpError
+        ? `${error.message} No child was started.`
+        : "System One routing is unavailable or returned invalid data. The tool call was blocked.");
     }
   });
 }
