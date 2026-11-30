@@ -58,7 +58,10 @@ async function registerRequiredChildPolicy(
     throw new Error("Required child extension API is unavailable.");
   return api.registerRequiredChildExtensions({
     sessionId,
-    extensions: [{ id: "system-one-action-gate", path: extensionPath }],
+    extensions: [
+      { id: "system-one-action-gate", path: extensionPath },
+      { id: "quota-fallback", path: fileURLToPath(new URL("../../.pi/agent/extensions/quota-fallback.ts", import.meta.url)) },
+    ],
     requireForAllRunners: true,
   });
 }
@@ -227,7 +230,7 @@ export function installSubagentRouting(
 
     try {
       if (event.toolName === "subagent") {
-        return await routeSubagentCall(
+        const block = await routeSubagentCall(
           event.input,
           async (input, healthyModels) => {
             const provider = await decisionProvider(ctx);
@@ -248,6 +251,11 @@ export function installSubagentRouting(
           },
           typeof event.input.action === "string" ? undefined : () => eligibleModels(ctx.signal),
         );
+        if (!block && typeof event.input.action !== "string" && typeof event.input.model === "string" &&
+            event.input.model.startsWith("litellm/chatgpt/")) {
+          event.input.model = event.input.model.replace("litellm/", "litellm/quota/");
+        }
+        return block;
       }
 
       const answers = await evaluateAction(event.toolName, event.input, ctx);
