@@ -4,7 +4,6 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, it } from "node:test";
 import piSystemOneExtension from "../src/extension.ts";
-import { WORKER_MODEL_PRIORITY } from "../src/subagent-policy.ts";
 
 function response(score: number, confidence = 0.95) {
   return {
@@ -97,7 +96,7 @@ describe("System One subagent tool gate", () => {
 
       assert.equal(result, undefined);
       assert.deepEqual(paths, ["https://router.example/health", "https://router.example/v1/systemone"]);
-      assert.equal(input.model, WORKER_MODEL_PRIORITY[0]);
+      assert.equal(input.model, "litellm/openrouter/gpt-6-luna:medium");
       assert.equal(input.async, true);
       assert.equal(
         (input.options as Record<string, unknown>).agentScope,

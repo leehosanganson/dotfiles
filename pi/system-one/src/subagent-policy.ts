@@ -1,18 +1,18 @@
 export const WORKER_MODEL_PRIORITY = [
+  "litellm/chatgpt/gpt-6.2-sol",
+  "litellm/chatgpt/gpt-6-luna",
+  "litellm/chatgpt/gpt-6.2-astra",
   "litellm/openrouter/gpt-6-luna",
   "litellm/openrouter/deepseek-v4-flash",
-  "litellm/chatgpt/gpt-6-luna",
-  "litellm/chatgpt/gpt-6.2-sol",
-  "litellm/chatgpt/gpt-6.2-astra",
   "litellm/unsloth/qwen-3.8",
 ] as const;
 
 export const PLANNER_MODEL_PRIORITY = [
-  "litellm/openrouter/gpt-6-luna",
-  "litellm/openrouter/deepseek-v4-flash",
   "litellm/chatgpt/gpt-6.2-astra",
   "litellm/chatgpt/gpt-6.2-sol",
   "litellm/chatgpt/gpt-6-luna",
+  "litellm/openrouter/gpt-6-luna",
+  "litellm/openrouter/deepseek-v4-flash",
   "litellm/unsloth/qwen-3.8",
 ] as const;
 
@@ -28,6 +28,16 @@ function validActionAnswer(
     Number.isFinite(answer.confidence) &&
     answer.confidence >= 0 &&
     answer.confidence <= 1;
+}
+
+function thinkingForModel(
+  model: string,
+  riskScore: number,
+): "low" | "medium" | undefined {
+  if (model.endsWith("/gpt-6-luna")) return "medium";
+  if (model.endsWith("/gpt-6.2-sol") || model.endsWith("/gpt-6.2-astra"))
+    return riskScore < 0.4 ? "low" : "medium";
+  return undefined;
 }
 
 function highestHealthyModel<T extends string>(
@@ -47,10 +57,15 @@ export type SubagentPolicyResult =
   | { kind: "pass" }
   | { kind: "pending" }
   | { kind: "block"; reason: string }
-  | { kind: "worker"; model: (typeof WORKER_MODEL_PRIORITY)[number] }
+  | {
+      kind: "worker";
+      model: (typeof WORKER_MODEL_PRIORITY)[number];
+      thinking?: "low" | "medium";
+    }
   | {
       kind: "planner";
       model: (typeof PLANNER_MODEL_PRIORITY)[number];
+      thinking?: "low" | "medium";
       task: string;
     };
 
@@ -150,6 +165,7 @@ export function decideSubagentPolicy(
     return {
       kind: "planner",
       model,
+      thinking: thinkingForModel(model, risk.score),
       task: [
         "Planning-only handoff. Do not edit files, run commands, or start other agents.",
         "Analyze the task and return a concrete plan, key risks, assumptions, and verification steps for the parent to review.",
@@ -165,7 +181,7 @@ export function decideSubagentPolicy(
   const model = highestHealthyModel(WORKER_MODEL_PRIORITY, healthyModels);
   if (!model)
     return { kind: "block", reason: "No approved worker model is currently healthy. No child was started." };
-  return { kind: "worker", model };
+  return { kind: "worker", model, thinking: thinkingForModel(model, risk.score) };
 }
 
 export async function routeSubagentCall(
@@ -195,7 +211,7 @@ export function applySubagentPolicy(
   if (result.kind === "pass" || result.kind === "pending") return undefined;
   if (result.kind === "block") return { block: true, reason: result.reason };
 
-  input.model = result.model;
+  input.model = result.thinking ? `${result.model}:${result.thinking}` : result.model;
   input.async = true;
   const options =
     input.options &&
