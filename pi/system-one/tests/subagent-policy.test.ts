@@ -23,10 +23,13 @@ describe("Jev subagent routing policy", () => {
       "litellm/chatgpt/gpt-6-luna",
       "litellm/chatgpt/gpt-6.2-astra",
     ]);
-    assert.deepEqual(PLANNER_MODEL_PRIORITY.slice(0, 3), [
-      "litellm/chatgpt/gpt-6.2-astra",
+    assert.deepEqual(PLANNER_MODEL_PRIORITY, [
       "litellm/chatgpt/gpt-6.2-sol",
+      "litellm/chatgpt/gpt-6.2-astra",
       "litellm/chatgpt/gpt-6-luna",
+      "litellm/openrouter/gpt-6-luna",
+      "litellm/openrouter/deepseek-v4-flash",
+      "litellm/unsloth/qwen-3.8",
     ]);
   });
 
@@ -86,7 +89,15 @@ describe("Jev subagent routing policy", () => {
     if (result.kind !== "planner") return;
     assert.equal(result.model, PLANNER_MODEL);
     assert.equal(result.thinking, "medium");
-    assert.equal(PLANNER_MODEL_PRIORITY[0], "litellm/chatgpt/gpt-6.2-astra");
+    assert.equal(result.model, "litellm/chatgpt/gpt-6.2-sol");
+    const fallback = decideSubagentPolicy(
+      launch(),
+      { ...lowRiskAnswers, risk: { type: "score", score: RISK_THRESHOLD, confidence: 0.95 } },
+      false,
+      new Set([...healthyModels].filter((model) => model !== "litellm/chatgpt/gpt-6.2-sol")),
+    );
+    assert.equal(fallback.kind, "planner");
+    if (fallback.kind === "planner") assert.equal(fallback.model, "litellm/chatgpt/gpt-6.2-astra");
     assert.match(result.task, /Planning-only handoff/);
     assert.match(result.task, /Do not edit files/);
     assert.match(result.task, /Read and summarize a small file/);

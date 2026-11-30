@@ -69,13 +69,15 @@ async function harness(sessionManager = SessionManager.inMemory()) {
     sessionManager,
     model: { id: "test-model" },
     modelRegistry: {
-      complete: async (model, context, options) => {
-        completions.push({ model, context, options });
-        return {
-          stopReason: "stop",
-          content: [{ type: "text", text: "Complete the requested work" }],
-        };
-      },
+      streamSimple: (model, context, options) => ({
+        result: async () => {
+          completions.push({ model, context, options });
+          return {
+            stopReason: "stop",
+            content: [{ type: "text", text: "Complete the requested work" }],
+          };
+        },
+      }),
     },
     hasUI: true,
     isIdle: () => true,
@@ -114,6 +116,9 @@ async function harness(sessionManager = SessionManager.inMemory()) {
     goalTools: goal.tools,
     statuses,
     completions,
+    completeWith: (complete) => {
+      ctx.modelRegistry.streamSimple = (...args) => ({ result: () => complete(...args) });
+    },
     input: (text, source = "interactive") =>
       emit(goal, "input", { text, source }),
     start: () => emit(goal, "session_start", {}),
@@ -176,14 +181,14 @@ test("the goal status is always shown and follows set, clear, and session naviga
   assert.equal(h.statuses.get("goal-focus"), "Goal: none");
 });
 
-test("goal generation runs in the background without delaying the user request", async () => {
+test("goal generation runs in the background without delaying the user request", { timeout: 2000 }, async () => {
   const h = await harness();
   let finish;
   let generationStarted;
   const started = new Promise((resolve) => {
     generationStarted = resolve;
   });
-  h.ctx.modelRegistry.complete = async () => {
+  h.completeWith(async () => {
     generationStarted();
     await new Promise((resolve) => {
       finish = resolve;
@@ -192,7 +197,7 @@ test("goal generation runs in the background without delaying the user request",
       stopReason: "stop",
       content: [{ type: "text", text: "Summarize the user's goal" }],
     };
-  };
+  });
 
   const input = h.input("Please review this build and report any risks");
   await started;
@@ -210,10 +215,12 @@ test("goal generation runs in the background without delaying the user request",
 
 test("a missing goal is generated from the first user request and persisted", async () => {
   const h = await harness();
+  h.ctx.model = { provider: "litellm", id: "quota/chatgpt/gpt-6.2-sol" };
   await h.input("Please review this build and report any risks");
   await tick();
 
   assert.equal(h.completions.length, 1);
+  assert.equal(h.completions[0].model, h.ctx.model);
   assert.equal(h.completions[0].options.temperature, undefined);
   assert.match(
     JSON.stringify(h.completions[0].context.messages),
@@ -231,7 +238,7 @@ test("a missing goal is generated from the first user request and persisted", as
 
 test("goal generation succeeds when reasoning models reject sampling parameters", async () => {
   const h = await harness();
-  h.ctx.modelRegistry.complete = async (_model, _context, options) => {
+  h.completeWith(async (_model, _context, options) => {
     h.completions.push({ options });
     if (options.temperature !== undefined) {
       throw new Error("temperature is not supported for this model");
@@ -240,7 +247,7 @@ test("goal generation succeeds when reasoning models reject sampling parameters"
       stopReason: "stop",
       content: [{ type: "text", text: "Review the requested change" }],
     };
-  };
+  });
 
   await h.input("Please review this change");
   await tick();
@@ -252,7 +259,7 @@ test("goal generation succeeds when reasoning models reject sampling parameters"
 test("overlapping requests share one goal completion based on the first request", async () => {
   const h = await harness();
   let finish;
-  h.ctx.modelRegistry.complete = async (_model, context) => {
+  h.completeWith(async (_model, context) => {
     h.completions.push(context);
     await new Promise((resolve) => {
       finish = resolve;
@@ -261,7 +268,7 @@ test("overlapping requests share one goal completion based on the first request"
       stopReason: "stop",
       content: [{ type: "text", text: "Goal from the first request" }],
     };
-  };
+  });
 
   const first = h.input("First request sets the session goal");
   await Promise.resolve();
@@ -270,6 +277,7 @@ test("overlapping requests share one goal completion based on the first request"
     Promise.all([first, second]).then(() => true),
     immediate().then(() => false),
   ]);
+  assert.equal(typeof finish, "function", "goal completion did not start");
   finish();
   await Promise.all([first, second]);
   await tick();
@@ -295,9 +303,9 @@ test("clearing a goal disables automatic generation for later requests", async (
 
 test("failed goal generation does not block the user request", async () => {
   const h = await harness();
-  h.ctx.modelRegistry.complete = async () => {
+  h.completeWith(async () => {
     throw new Error("completion unavailable");
-  };
+  });
 
   assert.equal(await h.input("Please review this change"), undefined);
   await assertNoFocus(h);

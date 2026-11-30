@@ -8,8 +8,8 @@ export const WORKER_MODEL_PRIORITY = [
 ] as const;
 
 export const PLANNER_MODEL_PRIORITY = [
-  "litellm/chatgpt/gpt-6.2-astra",
   "litellm/chatgpt/gpt-6.2-sol",
+  "litellm/chatgpt/gpt-6.2-astra",
   "litellm/chatgpt/gpt-6-luna",
   "litellm/openrouter/gpt-6-luna",
   "litellm/openrouter/deepseek-v4-flash",

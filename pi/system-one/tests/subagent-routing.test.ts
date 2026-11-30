@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, it } from "node:test";
+import { pathToFileURL } from "node:url";
 import piSystemOneExtension from "../src/extension.ts";
 
 function response(score: number, confidence = 0.95) {
@@ -26,7 +27,7 @@ function response(score: number, confidence = 0.95) {
 }
 
 function registerHandlers(
-  registerChildPolicy: (sessionId: string, extensionPath: string) => Promise<{ dispose(): void }> = async () => ({ dispose: () => {} }),
+  registerChildPolicy: ((sessionId: string, extensionPath: string) => Promise<{ dispose(): void }>) | null = async () => ({ dispose: () => {} }),
 ) {
   const handlers: Record<string, ((event: never, ctx: never) => unknown)[]> = {};
   piSystemOneExtension({
@@ -36,7 +37,7 @@ function registerHandlers(
       handlers[name] ??= [];
       handlers[name].push(handler);
     },
-  } as never, { registerChildPolicy });
+  } as never, { registerChildPolicy: registerChildPolicy ?? undefined });
   return handlers;
 }
 
@@ -48,6 +49,38 @@ async function enableChildPolicy(handlers: ReturnType<typeof registerHandlers>) 
 }
 
 describe("System One subagent tool gate", () => {
+  it("registers required child extensions from the agent npm tree", async (t) => {
+    const dir = mkdtempSync(join(tmpdir(), "so-subagent-registration-"));
+    t.after(() => rmSync(dir, { recursive: true, force: true }));
+    const originalDir = process.env.PI_CODING_AGENT_DIR;
+    t.after(() => {
+      if (originalDir === undefined) delete process.env.PI_CODING_AGENT_DIR;
+      else process.env.PI_CODING_AGENT_DIR = originalDir;
+    });
+    process.env.PI_CODING_AGENT_DIR = dir;
+    const pkg = join(dir, "npm", "node_modules", "pi-subagents");
+    mkdirSync(pkg, { recursive: true });
+    writeFileSync(join(pkg, "package.json"), JSON.stringify({
+      exports: { "./required-child-extensions": "./registry.mjs" },
+    }));
+    writeFileSync(join(pkg, "registry.mjs"), `
+      export let registration;
+      export function registerRequiredChildExtensions(input) {
+        registration = input;
+        return { dispose() { registration = undefined; } };
+      }
+    `);
+    const handlers = registerHandlers(null);
+    await enableChildPolicy(handlers);
+    const registry = await import(pathToFileURL(join(pkg, "registry.mjs")).href);
+    assert.equal(registry.registration?.sessionId, "parent-session");
+    assert.equal(registry.registration.requireForAllRunners, true);
+    assert.deepEqual(registry.registration.extensions.map(({ id }: { id: string }) => id),
+      ["system-one-action-gate", "quota-fallback"]);
+    assert.ok(registry.registration.extensions.every(({ path }: { path: string }) => existsSync(path)));
+    await handlers.session_shutdown.at(-1)?.({} as never, {} as never);
+    assert.equal(registry.registration, undefined);
+  });
   it("scores direct launches with the configured Jev endpoint and patches the child call", async () => {
     const dir = mkdtempSync(join(tmpdir(), "so-subagent-gate-"));
     const originalDir = process.env.PI_CODING_AGENT_DIR;
@@ -165,6 +198,43 @@ describe("System One subagent tool gate", () => {
 
     assert.equal(result?.block, true);
     assert.match(result?.reason ?? "", /separately judged direct child calls/);
+  });
+
+  it("reports the health HTTP status and blocks the launch without calling Jev", async (t) => {
+    const dir = mkdtempSync(join(tmpdir(), "so-subagent-health-fail-"));
+    t.after(() => rmSync(dir, { recursive: true, force: true }));
+    const originalDir = process.env.PI_CODING_AGENT_DIR;
+    t.after(() => {
+      if (originalDir === undefined) delete process.env.PI_CODING_AGENT_DIR;
+      else process.env.PI_CODING_AGENT_DIR = originalDir;
+    });
+    const keyPath = join(dir, "router.key");
+    writeFileSync(keyPath, "test-key\n");
+    writeFileSync(join(dir, "pi-system-one.json"), JSON.stringify({
+      mode: "model",
+      default: { provider: "litellm", model: "openrouter/jev-1.14" },
+      providers: { litellm: {
+        baseUrl: "https://router.example/v1",
+        apiKeyFile: keyPath,
+        models: [{ id: "openrouter/jev-1.14" }],
+      } },
+    }));
+    process.env.PI_CODING_AGENT_DIR = dir;
+    const handlers = registerHandlers();
+    await enableChildPolicy(handlers);
+    const fetch = t.mock.method(globalThis, "fetch", async () =>
+      new Response("private gateway detail", { status: 403 }));
+    const input = { agent: "worker", task: "Read one file" };
+    const result = await handlers.tool_call.at(-1)?.(
+      { toolName: "subagent", input } as never,
+      {} as never,
+    );
+    assert.deepEqual(result, {
+      block: true,
+      reason: "LiteLLM model health is unavailable (HTTP 403). No child was started.",
+    });
+    assert.equal(fetch.mock.callCount(), 1);
+    assert.deepEqual(input, { agent: "worker", task: "Read one file" });
   });
 
   it("blocks launches when Jev cannot answer, without starting a child", async () => {

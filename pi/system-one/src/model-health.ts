@@ -9,6 +9,12 @@ export interface ModelHealthConfig {
   timeoutMs?: number;
 }
 
+export class ModelHealthHttpError extends Error {
+  constructor(status: number) {
+    super(`LiteLLM model health is unavailable (HTTP ${status}).`);
+  }
+}
+
 interface HealthEndpoint {
   model: string;
 }
@@ -175,7 +181,7 @@ export class LiteLlmHealthResolver {
       redirect: "error",
     });
     if (response.status !== 200)
-      throw new Error("LiteLLM model health is unavailable.");
+      throw new ModelHealthHttpError(response.status);
     let body: unknown;
     try {
       body = await response.json();

@@ -104,7 +104,7 @@ export default function (pi: ExtensionAPI) {
 
     const generation = Promise.resolve().then(async () => {
       try {
-        const response = await ctx.modelRegistry.complete(
+        const response = await ctx.modelRegistry.streamSimple(
           model,
           {
             messages: [
@@ -122,7 +122,7 @@ export default function (pi: ExtensionAPI) {
             ],
           },
           { maxTokens: 48, cacheRetention: "none" },
-        );
+        ).result();
         if (response.stopReason !== "stop" || response.errorMessage) return;
 
         const goal = extractGoal(response.content);

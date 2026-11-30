@@ -130,16 +130,18 @@ describe("LiteLLM model health", () => {
     }
   });
 
-  it("rejects non-success gateway responses rather than using old healthy status", async () => {
+  it("reports the gateway status without exposing the response body", async () => {
     const directory = mkdtempSync(join(tmpdir(), "so-health-down-"));
     const keyFile = join(directory, "key");
     writeFileSync(keyFile, "test-key\n");
     const resolver = new LiteLlmHealthResolver(
       { baseUrl: "https://gateway.example", apiKeyFile: keyFile },
-      { fetcher: async () => new Response("unavailable", { status: 503 }) },
+      { fetcher: async () => new Response("private response details", { status: 403 }) },
     );
     try {
-      await assert.rejects(resolver.healthyModels(), /health is unavailable/);
+      await assert.rejects(resolver.healthyModels(), {
+        message: "LiteLLM model health is unavailable (HTTP 403).",
+      });
     } finally {
       rmSync(directory, { recursive: true, force: true });
     }
