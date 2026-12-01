@@ -48,15 +48,15 @@
           "maxTokens": 16384
         },
         {
-          "id": "chatgpt/gpt-6.2-sol",
-          "name": "chatgpt/gpt-6.2-sol",
+          "id": "chatgpt/gpt-6.1-sol",
+          "name": "chatgpt/gpt-6.1-sol",
           "reasoning": true,
           "thinkingLevelMap": {
             "off": null,
             "minimal": null,
             "low": "low",
             "medium": "medium",
-            "high": "high",
+            "high": null,
             "xhigh": null,
             "max": null
           },
@@ -65,15 +65,15 @@
           "maxTokens": 16384
         },
         {
-          "id": "chatgpt/gpt-6.2-astra",
-          "name": "chatgpt/gpt-6.2-astra",
+          "id": "chatgpt/gpt-6-astra",
+          "name": "chatgpt/gpt-6-astra",
           "reasoning": true,
           "thinkingLevelMap": {
             "off": null,
             "minimal": null,
             "low": "low",
             "medium": "medium",
-            "high": "high",
+            "high": null,
             "xhigh": null,
             "max": null
           },

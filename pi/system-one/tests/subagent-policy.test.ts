@@ -18,22 +18,20 @@ const launch = (): Record<string, unknown> => ({ agent: "worker", task: "Read an
 
 describe("Jev subagent routing policy", () => {
   it("prioritizes ChatGPT models before OpenRouter fallbacks", () => {
-    assert.deepEqual(WORKER_MODEL_PRIORITY.slice(0, 3), [
-      "litellm/chatgpt/gpt-6.2-sol",
+    assert.deepEqual(WORKER_MODEL_PRIORITY.slice(0, 2), [
+      "litellm/chatgpt/gpt-6.1-sol",
       "litellm/chatgpt/gpt-6-luna",
-      "litellm/chatgpt/gpt-6.2-astra",
-    ]);
+        ]);
     assert.deepEqual(PLANNER_MODEL_PRIORITY, [
-      "litellm/chatgpt/gpt-6.2-sol",
-      "litellm/chatgpt/gpt-6.2-astra",
-      "litellm/chatgpt/gpt-6-luna",
+      "litellm/chatgpt/gpt-6.1-sol",
+          "litellm/chatgpt/gpt-6-luna",
       "litellm/openrouter/gpt-6-luna",
       "litellm/openrouter/deepseek-v4-flash",
       "litellm/unsloth/qwen-3.8",
     ]);
   });
 
-  it("limits Sol and Astra to low or medium thinking and keeps Luna at medium", () => {
+  it("limits Sol to low or medium thinking and keeps Luna at medium", () => {
     const route = (score: number, model: string) => decideSubagentPolicy(
       launch(),
       { ...lowRiskAnswers, risk: { type: "score", score, confidence: 0.9 } },
@@ -41,17 +39,11 @@ describe("Jev subagent routing policy", () => {
       new Set([model]),
     );
 
-    assert.deepEqual(route(0.2, "litellm/chatgpt/gpt-6.2-sol"), {
-      kind: "worker", model: "litellm/chatgpt/gpt-6.2-sol", thinking: "low",
+    assert.deepEqual(route(0.2, "litellm/chatgpt/gpt-6.1-sol"), {
+      kind: "worker", model: "litellm/chatgpt/gpt-6.1-sol", thinking: "low",
     });
-    assert.deepEqual(route(0.5, "litellm/chatgpt/gpt-6.2-sol"), {
-      kind: "worker", model: "litellm/chatgpt/gpt-6.2-sol", thinking: "medium",
-    });
-    assert.deepEqual(route(0.2, "litellm/chatgpt/gpt-6.2-astra"), {
-      kind: "worker", model: "litellm/chatgpt/gpt-6.2-astra", thinking: "low",
-    });
-    assert.deepEqual(route(0.5, "litellm/chatgpt/gpt-6.2-astra"), {
-      kind: "worker", model: "litellm/chatgpt/gpt-6.2-astra", thinking: "medium",
+    assert.deepEqual(route(0.5, "litellm/chatgpt/gpt-6.1-sol"), {
+      kind: "worker", model: "litellm/chatgpt/gpt-6.1-sol", thinking: "medium",
     });
     assert.deepEqual(route(0.2, "litellm/chatgpt/gpt-6-luna"), {
       kind: "worker", model: "litellm/chatgpt/gpt-6-luna", thinking: "medium",
@@ -89,15 +81,15 @@ describe("Jev subagent routing policy", () => {
     if (result.kind !== "planner") return;
     assert.equal(result.model, PLANNER_MODEL);
     assert.equal(result.thinking, "medium");
-    assert.equal(result.model, "litellm/chatgpt/gpt-6.2-sol");
+    assert.equal(result.model, "litellm/chatgpt/gpt-6.1-sol");
     const fallback = decideSubagentPolicy(
       launch(),
       { ...lowRiskAnswers, risk: { type: "score", score: RISK_THRESHOLD, confidence: 0.95 } },
       false,
-      new Set([...healthyModels].filter((model) => model !== "litellm/chatgpt/gpt-6.2-sol")),
+      new Set([...healthyModels].filter((model) => model !== "litellm/chatgpt/gpt-6.1-sol")),
     );
     assert.equal(fallback.kind, "planner");
-    if (fallback.kind === "planner") assert.equal(fallback.model, "litellm/chatgpt/gpt-6.2-astra");
+    if (fallback.kind === "planner") assert.equal(fallback.model, "litellm/chatgpt/gpt-6-luna");
     assert.match(result.task, /Planning-only handoff/);
     assert.match(result.task, /Do not edit files/);
     assert.match(result.task, /Read and summarize a small file/);

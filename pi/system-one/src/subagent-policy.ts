@@ -1,15 +1,13 @@
 export const WORKER_MODEL_PRIORITY = [
-  "litellm/chatgpt/gpt-6.2-sol",
+  "litellm/chatgpt/gpt-6.1-sol",
   "litellm/chatgpt/gpt-6-luna",
-  "litellm/chatgpt/gpt-6.2-astra",
   "litellm/openrouter/gpt-6-luna",
   "litellm/openrouter/deepseek-v4-flash",
   "litellm/unsloth/qwen-3.8",
 ] as const;
 
 export const PLANNER_MODEL_PRIORITY = [
-  "litellm/chatgpt/gpt-6.2-sol",
-  "litellm/chatgpt/gpt-6.2-astra",
+  "litellm/chatgpt/gpt-6.1-sol",
   "litellm/chatgpt/gpt-6-luna",
   "litellm/openrouter/gpt-6-luna",
   "litellm/openrouter/deepseek-v4-flash",
@@ -93,7 +91,7 @@ function thinkingForModel(
   riskScore: number,
 ): "low" | "medium" | undefined {
   if (model.endsWith("/gpt-6-luna")) return "medium";
-  if (model.endsWith("/gpt-6.2-sol") || model.endsWith("/gpt-6.2-astra"))
+  if (model.endsWith("/gpt-6.1-sol"))
     return riskScore < 0.4 ? "low" : "medium";
   return undefined;
 }
@@ -217,7 +215,7 @@ export function decideSubagentPolicy(
       ...selection,
       task: [
         "Planning-only handoff. Do not edit files, run commands, or start other agents.",
-        "Analyze the task and return a concrete plan, key risks, assumptions, and verification steps for the parent to review.",
+        "Analyze the task and return a concrete plan, key risks, assumptions, and verification steps. Name one concrete next step for the caller, or identify the blocker if none is appropriate.",
         "Task:",
         input.task,
       ].join("\n\n"),
