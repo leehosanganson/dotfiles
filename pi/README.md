@@ -23,7 +23,7 @@ Start with [`settings.json`](.pi/agent/settings.json). It groups Pi preferences,
 - `/goal <text>` sets or replaces the session's focus.
 - `/goal` shows the current focus.
 - `/goal clear` removes the focus for future requests. It does not erase session history.
-- If the session has no goal and `/goal clear` was not used, the plugin asks the current model in the background to summarize the first user request as a concise goal and saves it for the session. This does not delay the request, and a failed completion leaves the session without an automatic goal.
+- If the session has no goal and `/goal clear` was not used, the plugin asks the current model in the background to summarize the first user request as a concise goal and saves it for the session. This does not delay the request. The model is asked for an outcome tied to the request, not a reply or a clarification question. If the request has no clear outcome (such as "retry" without context), the model can decline to suggest a goal. Failed completions, questions, multiline replies, and suggestions longer than 12 words leave the goal unset; a later request can try again. These checks do not prove that every accepted suggestion is relevant.
 - The current goal is always shown in the statusline. `/goal clear` keeps automatic generation disabled for that session.
 
 The goal is background context for each model request. Your current request takes priority. Setting a goal does not send a message or start a turn. `/auto-continue` controls continuation after compaction independently of the goal.
