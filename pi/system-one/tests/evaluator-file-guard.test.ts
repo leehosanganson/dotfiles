@@ -25,6 +25,23 @@ function withProject(run: (root: string, outside: string) => void) {
   }
 }
 
+test("allows only canonical skill instruction files in the configured trusted skills root", () => {
+  withProject((root, outside) => {
+    const skills = join(outside, "skills");
+    mkdirSync(join(skills, "code-review"), { recursive: true });
+    const skill = join(skills, "code-review", "SKILL.md");
+    writeFileSync(skill, "Review guidance");
+    writeFileSync(join(outside, "private.md"), "private");
+    symlinkSync(join(outside, "private.md"), join(skills, "code-review", "escape.md"));
+    assert.equal(guardEvaluatorFileToolCall("read", { path: skill }, root, skills), undefined);
+    assert.ok(guardEvaluatorFileToolCall("ls", { path: skills }, root, skills));
+    assert.ok(guardEvaluatorFileToolCall("read", { path: join(skills, "code-review", "escape.md") }, root, skills));
+    rmSync(skill);
+    symlinkSync(join(outside, "private.md"), skill);
+    assert.ok(guardEvaluatorFileToolCall("read", { path: skill }, root, skills));
+  });
+});
+
 test("allows reads of ordinary files under the project root", () => {
   withProject((root) => {
     writeFileSync(join(root, "src.ts"), "safe source");

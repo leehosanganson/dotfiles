@@ -1,5 +1,6 @@
 import { realpathSync, statSync } from "node:fs";
-import { isAbsolute, relative, resolve, sep } from "node:path";
+import { isAbsolute, relative, resolve, sep, join } from "node:path";
+import { homedir } from "node:os";
 
 type FileToolInput = {
   path?: unknown;
@@ -75,6 +76,7 @@ export function guardEvaluatorFileToolCall(
   toolName: string,
   input: unknown,
   workingDirectory: string,
+  trustedSkillsRoot = join(homedir(), ".pi", "agent", "skills"),
 ): string | undefined {
   if (toolName !== "read" && toolName !== "ls") {
     return block("recursive search and non-file tools are disabled");
@@ -100,6 +102,16 @@ export function guardEvaluatorFileToolCall(
   }
 
   if (!isWithinRoot(projectRoot, targetPath)) {
+    // Child reviewers need shared guidance, not arbitrary files outside the project.
+    if (toolName === "read") {
+      try {
+        const root = realpathSync(trustedSkillsRoot);
+        const relativeSkill = relative(resolve(trustedSkillsRoot), targetPath);
+        const actual = realpathSync(targetPath);
+        if (/^[a-z0-9-]+\/SKILL\.md$/.test(relativeSkill) &&
+            actual === join(root, relativeSkill) && statSync(actual).isFile() && statSync(actual).nlink === 1) return;
+      } catch { /* Missing or escaped guidance remains blocked. */ }
+    }
     return block("paths outside the current project are not allowed");
   }
   if (hasSensitiveComponent(relative(projectRoot, targetPath))) {
