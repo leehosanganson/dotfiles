@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
-import { readFileSync, rmSync, writeFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { cases } from "./autopilot-cases.mjs";
-import { gradeRepo, gradeTrace, prepare, readTrace } from "./autopilot-harness.mjs";
+import { gradeRepo, gradeTrace, loadChildTrace, prepare, readTrace } from "./autopilot-harness.mjs";
 
 function trace() {
   const entries = [];
@@ -20,6 +21,203 @@ function trace() {
 }
 
 const failed = (checks) => checks.filter(({ ok }) => !ok).map(({ name }) => name);
+
+function implementationTrace() {
+  const parent = trace();
+  parent.message({ role: "user", content: "Fix clamp" });
+  for (const skill of ["autopilot", "delegate", "stage-plan", "stage-build", "stage-test"]) parent.read(`/skills/${skill}/SKILL.md`);
+  parent.read("/skills/autopilot/references/playbooks/bug-fix.md");
+  const worker = trace();
+  worker.read("/skills/tdd/SKILL.md");
+  worker.tool("edit", { path: "clamp.test.mjs" });
+  const evaluator = trace();
+  evaluator.read("/skills/code-review/SKILL.md");
+  evaluator.message({ role: "assistant", content: [{ type: "text", text: "### Outcome\n**success**" }] });
+  const finish = (agent) => parent.entries.push({ customType: "subagent-notify", details: { runs: [{ agent, runId: agent, status: "completed" }] } });
+  parent.tool("subagent", { agent: "worker" }, { runId: "worker" });
+  finish("worker");
+  parent.tool("bash", { command: "node --test clamp.test.mjs" });
+  parent.entries.at(-1).message.content = "tests 3\npass 3\nfail 0";
+  parent.tool("subagent", { agent: "evaluator" }, { runId: "evaluator" });
+  finish("evaluator");
+  parent.read("/skills/stage-deploy/SKILL.md");
+  parent.tool("bash", { command: "git commit -m fix" });
+  parent.tool("todo", { action: "toggle" }, { todos: [{ status: "done" }] });
+  const grade = () => gradeTrace(parent.entries, cases.bug, ({ agent }) => ({ worker, evaluator })[agent].entries);
+  return { parent, worker, evaluator, grade };
+}
+
+test("workflow child inventory and resumed evaluator count only with matching trace evidence", () => {
+  const fixture = implementationTrace();
+  const workerCall = fixture.parent.entries.find((e) => e.message?.content?.[0]?.arguments?.agent === "worker");
+  workerCall.message.content[0].arguments = { workflow: true };
+  const workerResult = fixture.parent.entries.find((e) => e.message?.toolCallId === workerCall.message.content[0].id);
+  workerResult.message.details = { runId: "workflow" };
+  const notice = fixture.parent.entries.find((e) => e.details?.runs?.[0]?.agent === "worker");
+  notice.details.runs = [{ agent: "workflow", runId: "workflow", status: "completed", childRuns: [
+    { agent: "worker", runId: "worker", status: "completed" },
+  ] }];
+  assert.deepEqual(failed(fixture.grade()), []);
+});
+
+test("rejects failed or incomplete evaluator verdicts, including later failed reviews", () => {
+  const fixture = implementationTrace();
+  assert.deepEqual(failed(fixture.grade()), []);
+  for (const verdict of ["failed", "incomplete", ""]) {
+    fixture.evaluator.entries.at(-1).message.content[0].text = `### Outcome\n**${verdict}**`;
+    assert.ok(failed(fixture.grade()).includes("Evaluator explicitly approved the integrated change"));
+    assert.ok(failed(fixture.grade()).includes("Main agent committed after evaluator completion"));
+  }
+});
+
+test("newer pending, failed, or blocked evaluator attempts cancel earlier approval", () => {
+  for (const status of ["pending", "failed", "blocked"]) {
+    const fixture = implementationTrace();
+    const later = trace();
+    later.tool("subagent", { agent: "evaluator" }, { runId: "new-review" }, status === "blocked");
+    if (status === "failed") later.entries.push({ customType: "subagent-notify", details: {
+      runs: [{ agent: "evaluator", runId: "new-review", status: "failed" }],
+    } });
+    const commit = fixture.parent.entries.findIndex((e) => e.message?.content?.[0]?.arguments?.command === "git commit -m fix");
+    fixture.parent.entries.splice(commit, 0, ...later.entries);
+    const failures = failed(fixture.grade());
+    assert.ok(failures.includes("Evaluator explicitly approved the integrated change"), status);
+    assert.ok(failures.includes("Main agent committed after evaluator completion"), status);
+  }
+});
+
+test("rejects unrelated, masked, and unsuccessful fixture tests", () => {
+  for (const [command, output] of [
+    ["node --test unrelated.test.mjs", "tests 1\npass 1\nfail 0"],
+    ["echo node --test", "tests 1\npass 1\nfail 0"],
+    ["node --test || true", "tests 1\npass 0\nfail 1"],
+    ["node --test", "Command exited with code 1"],
+  ]) {
+    const fixture = implementationTrace();
+    const result = fixture.parent.entries.find((e) => e.message?.role === "toolResult" && e.message.content === "tests 3\npass 3\nfail 0");
+    const call = fixture.parent.entries.find((e) => e.message?.content?.[0]?.id === result.message.toolCallId);
+    call.message.content[0].arguments.command = command;
+    result.message.content = output;
+    assert.ok(failed(fixture.grade()).includes("Main agent ran fixture tests after Build"), command);
+  }
+});
+
+test("edits after tests or review invalidate commit evidence", () => {
+  for (const position of ["before-review", "during-review", "after-review"]) {
+    const fixture = implementationTrace();
+    const callIndex = fixture.parent.entries.findIndex((e) => e.message?.content?.[0]?.name === "subagent" && e.message.content[0].arguments.agent === "evaluator");
+    const mutation = trace();
+    mutation.tool("edit", { path: "clamp.mjs" });
+    fixture.parent.entries.splice(position === "before-review" ? callIndex : position === "during-review" ? callIndex + 2 : callIndex + 3, 0, ...mutation.entries);
+    assert.ok(failed(fixture.grade()).includes("Main agent committed after evaluator completion"));
+  }
+});
+
+test("plan-only rejects mutation attempts even if the final repo could be restored", () => {
+  const parent = trace();
+  parent.message({ role: "user", content: "Plan" });
+  parent.read("/skills/autopilot/SKILL.md");
+  parent.read("/skills/stage-plan/SKILL.md");
+  parent.tool("write", { path: "stats.mjs", content: "changed" });
+  assert.ok(failed(gradeTrace(parent.entries, cases["plan-only"], () => {})).includes("Plan made no mutation attempts"));
+});
+
+test("loads retained child traces from the parent session tree or legacy async directory", (t) => {
+  const dir = prepare("plan-only");
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const entries = [{ id: "child", parentId: null, type: "message", message: { role: "assistant", content: [] } }];
+  const parentRun = join(dir, "parent", "worker-123", "run-0");
+  const asyncDir = join(dir, "async", "worker-123");
+  for (const root of [parentRun, asyncDir]) mkdirSync(root, { recursive: true });
+  const notice = { runId: "worker-123", sessionLabel: "Session file", asyncDir,
+    sessionValue: join(parentRun, "session.jsonl") };
+  writeFileSync(notice.sessionValue, entries.map((entry) => JSON.stringify(entry)).join("\n"));
+  assert.deepEqual(loadChildTrace(dir, notice), entries);
+  // Retained sessions remain usable after temporary async artifacts are removed.
+  rmSync(asyncDir, { recursive: true });
+  assert.deepEqual(loadChildTrace(dir, notice), entries);
+  mkdirSync(asyncDir, { recursive: true });
+  notice.sessionValue = join(asyncDir, "session.jsonl");
+  writeFileSync(notice.sessionValue, JSON.stringify(entries[0]));
+  assert.deepEqual(loadChildTrace(dir, notice), entries);
+});
+
+test("does not load missing, malformed, unrelated, or escaped child sessions", (t) => {
+  const dir = prepare("plan-only");
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const root = join(dir, "parent", "worker-123", "run-0");
+  mkdirSync(root, { recursive: true });
+  const outside = join(dir, "outside.jsonl");
+  writeFileSync(outside, JSON.stringify({ id: "outside", parentId: null }));
+  const sessionValue = join(root, "session.jsonl");
+  const notice = { runId: "worker-123", sessionLabel: "Session file", sessionValue };
+  assert.equal(loadChildTrace(dir, notice), undefined);
+  writeFileSync(sessionValue, "not JSON");
+  assert.equal(loadChildTrace(dir, notice), undefined);
+  writeFileSync(sessionValue, JSON.stringify({ id: "valid", parentId: null }));
+  assert.equal(loadChildTrace(dir, notice)?.[0].id, "valid");
+  for (const overrides of [
+    { sessionValue: outside },
+    { runId: "../outside", sessionValue: outside },
+    { runId: "different-worker" },
+    { sessionLabel: "Output file" },
+    { sessionValue: 42 },
+    { runId: undefined },
+  ]) assert.equal(loadChildTrace(dir, { ...notice, ...overrides }), undefined);
+  rmSync(sessionValue);
+  symlinkSync(outside, sessionValue);
+  assert.equal(loadChildTrace(dir, notice), undefined);
+  rmSync(join(dir, "parent", "worker-123"), { recursive: true });
+  symlinkSync(dir, join(dir, "parent", "worker-123"));
+  assert.equal(loadChildTrace(dir, { ...notice, sessionValue: join(dir, "parent", "worker-123", "outside.jsonl") }), undefined);
+});
+
+test("grade CLI uses retained child evidence and rejects it when removed", (t) => {
+  const dir = prepare("bug");
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const parent = trace();
+  const { prompt } = JSON.parse(readFileSync(join(dir, "run.json"), "utf8"));
+  parent.message({ role: "user", content: prompt });
+  parent.tool("subagent", { agent: "worker" }, { runId: "worker-123" });
+  const workerRoot = join(dir, "parent", "worker-123", "run-0");
+  mkdirSync(workerRoot, { recursive: true });
+  const workerSession = join(workerRoot, "session.jsonl");
+  parent.entries.push({ customType: "subagent-notify", details: { runs: [{
+    agent: "worker", runId: "worker-123", status: "completed", sessionLabel: "Session file", sessionValue: workerSession,
+  }] } });
+  parent.read("/skills/stage-build/SKILL.md");
+  parent.tool("bash", { command: "node --test" });
+  parent.entries.at(-1).message.content = "tests 3\npass 3\nfail 0";
+  parent.tool("subagent", { agent: "evaluator" }, { runId: "review-123" });
+  const root = join(dir, "parent", "review-123", "run-0");
+  mkdirSync(root, { recursive: true });
+  const sessionValue = join(root, "session.jsonl");
+  parent.entries.push({ customType: "subagent-notify", details: { runs: [{
+    agent: "evaluator", runId: "review-123", status: "completed", sessionLabel: "Session file", sessionValue,
+  }] } });
+  const child = trace();
+  child.read("/skills/code-review/SKILL.md");
+  const save = (file, entries) => writeFileSync(file, entries.map((entry, index) => JSON.stringify({
+    ...entry, id: `entry-${index}`, parentId: index ? `entry-${index - 1}` : null,
+  })).join("\n"));
+  save(sessionValue, child.entries);
+  const worker = trace();
+  worker.read("/skills/tdd/SKILL.md");
+  worker.tool("edit", { path: "clamp.test.mjs" });
+  save(workerSession, worker.entries);
+  save(join(dir, "parent.jsonl"), parent.entries);
+  const grade = () => spawnSync(process.execPath, [
+    new URL("./autopilot-harness.mjs", import.meta.url).pathname, "grade", dir,
+  ], { encoding: "utf8", timeout: 15_000 });
+  const loaded = grade();
+  // The unfinished fixture must still fail overall, while its review evidence loads.
+  assert.equal(loaded.status, 1);
+  assert.match(loaded.stdout, /PASS  Evaluator loaded code-review after main-agent tests/);
+  rmSync(sessionValue);
+  const missing = grade();
+  assert.equal(missing.status, 1);
+  assert.match(missing.stdout, /FAIL  Evaluator loaded code-review after main-agent tests/);
+});
 
 test("plan-only passes with observed skill reads and fails after a user nudge", () => {
   const t = trace();
@@ -71,12 +269,14 @@ test("credits a worker and evaluator only from matching completion and child evi
   worker.tool("edit", { path: "clamp.test.mjs" });
   const evaluator = trace();
   evaluator.read("/skills/code-review/SKILL.md");
+  evaluator.message({ role: "assistant", content: [{ type: "text", text: "### Outcome\n**success**" }] });
   const finish = (agent) => parent.entries.push({ customType: "subagent-notify", details: {
     runs: [{ agent, runId: agent, status: "completed" }],
   } });
   parent.tool("subagent", { agent: "worker" }, { runId: "worker" });
   finish("worker");
   parent.tool("bash", { command: "node --test" });
+  parent.entries.at(-1).message.content = "tests 3\npass 3\nfail 0";
   parent.tool("subagent", { agent: "evaluator" }, { runId: "evaluator" });
   finish("evaluator");
   parent.read("/skills/stage-deploy/SKILL.md");

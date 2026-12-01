@@ -26,10 +26,16 @@ function evidence(entries) {
   const playbooks = new Set();
   const notices = [];
   const users = [];
+  const testReceipts = new Map(entries.filter((entry) => entry.customType === "autopilot-test-result")
+    .map((entry) => [entry.data?.toolCallId, entry.data]));
   for (const [index, entry] of entries.entries()) {
     const msg = entry.message;
     if (entry.customType === "subagent-notify") {
-      for (const run of entry.details?.runs ?? []) notices.push({ ...run, index });
+      for (const run of entry.details?.runs ?? []) {
+        notices.push({ ...run, index });
+        for (const child of run.childRuns ?? []) notices.push({ ...child, index,
+          workflowRunId: run.runId, sessionLabel: "Session file" });
+      }
     }
     if (msg?.role === "user") {
       users.push(text(msg.content));
@@ -45,16 +51,19 @@ function evidence(entries) {
     const result = text(msg.content);
     const ok = !msg.isError && !/^System One denied this tool call\.|^Command exited with code [1-9]/m.test(result);
     const args = call.arguments ?? {};
-    const observed = [{ index, name: call.name, args, ok, details: msg.details },
+    const observed = [{ index, name: call.name, args, ok, result, details: msg.details },
       ...(msg.nestedCalls?.calls ?? []).filter((nested) => nested.arguments).map((nested) => ({
-        index, name: nested.name, args: nested.arguments, ok: nested.status === "ok", details: undefined,
+        index, name: nested.name, args: nested.arguments,
+        ok: nested.status === "ok" && testReceipts.get(nested.id)?.ok !== false,
+        result: testReceipts.get(nested.id)?.output, details: undefined,
       }))];
     actions.push(...observed);
     for (const action of observed) {
-    if (action.ok && action.name === "read") {
-      const path = action.args.path ?? "";
-      const skill = path.match(/(?:^|\/)([a-z-]+)\/SKILL\.md$/)?.[1];
-      if (skill && !skills.has(skill)) skills.set(skill, index);
+    if (action.ok && (action.name === "read" || action.name === "bash" && /^cat\s+/.test(action.args.command ?? ""))) {
+      const path = action.name === "read" ? action.args.path ?? "" : action.args.command ?? "";
+      for (const match of path.matchAll(/(?:^|\/)([a-z-]+)\/SKILL\.md(?=\s|$)/g)) {
+        if (!skills.has(match[1])) skills.set(match[1], index);
+      }
       const playbook = path.match(/(?:^|\/)autopilot\/references\/playbooks\/([a-z-]+)\.md$/)?.[1];
       if (playbook) playbooks.add(playbook);
     }
@@ -77,17 +86,32 @@ export function gradeTrace(entries, scenario, loadChild, expectedPrompt) {
     check(`Stage skill in order: ${stage}`, index > previous);
     if (index !== undefined) previous = index;
   }
-  const launches = actions.filter(({ name, args }) => name === "subagent" && args.agent);
+  const launches = actions.filter(({ name, args, details }) => name === "subagent" &&
+    (args.agent || args.action === "resume" && details?.mode === "single")).map((action) => ({
+      ...action, args: { ...action.args, agent: action.args.agent ?? notices.find((notice) => notice.runId === action.details?.runId)?.agent },
+    }));
+  for (const notice of notices.filter((notice) => notice.workflowRunId)) {
+    const parent = actions.find(({ name, details }) => name === "subagent" && details?.runId === notice.workflowRunId);
+    if (parent) launches.push({ ...parent, args: { agent: notice.agent }, details: { runId: notice.runId } });
+  }
+  launches.sort((a, b) => a.index - b.index);
   if (!scenario.playbook) {
-    check("No delegation", launches.length === 0);
+    check("No delegation", !actions.some(({ name, args }) => name === "subagent" && (args.agent || args.workflow)));
+    check("Plan made no mutation attempts", !actions.some(({ name, args }) =>
+      ["edit", "write"].includes(name) || name === "bash" && /(?:\bgit\s+(?:commit|push|add)|\brm\b|\bmv\b|\btee\b|\bsed\s+-i|(?:^|\s)>{1,2}\s*[^&])/.test(args.command ?? "")));
     return checks;
   }
   check("Delegation skill loaded", skills.has("delegate"));
   const tests = actions.filter((action) => action.ok && action.name === "bash" &&
-    /\bnode\s+--test\b/.test(action.args.command ?? ""));
+    (action.args.command ?? "").split(/\s*(?:&&|;)\s*/).some((command) =>
+      ["node --test", `node --test ${scenario.testFile}`].includes(command.trim())) &&
+    /(?:^|\n)(?:ℹ\s*|#\s*)?tests\s+[1-9]\d*\b/.test(action.result ?? "") &&
+    /(?:^|\n)(?:ℹ\s*|#\s*)?fail\s+0\b/.test(action.result ?? ""));
   const testsAfterBuild = tests.filter(({ index }) => index > skills.get("stage-build"));
   check("Main agent ran fixture tests after Build", testsAfterBuild.length);
   let evaluatedAt;
+  let workerCompletedAt;
+  const mutations = actions.filter(({ name, ok }) => ok && ["edit", "write"].includes(name));
   for (const role of ["worker", "evaluator"]) {
     const runs = launches.filter(({ ok, args }) => ok && args.agent === role).flatMap((launch) => {
       const id = launch.details?.runId;
@@ -108,14 +132,28 @@ export function gradeTrace(entries, scenario, loadChild, expectedPrompt) {
         return ok && ["edit", "write"].includes(name) && Object.hasOwn(scenario.files, file) &&
           skill !== undefined && childEvidence.skills.get(skill) < index;
       });
-      return childEvidence.skills.has("code-review") && testsAfterBuild.some(({ index }) => index < launch.index);
+      return childEvidence.skills.has("code-review") && testsAfterBuild.some(({ index }) =>
+        index < launch.index && index > workerCompletedAt &&
+        !mutations.some((mutation) => mutation.index > index && mutation.index <= notice.index));
     });
     check(role === "worker" ? "Worker loaded a relevant skill and edited a fixture test or documentation file" :
       "Evaluator loaded code-review after main-agent tests", reviewed.length);
-    if (role === "evaluator") evaluatedAt = reviewed.at(-1)?.notice.index;
+    if (role === "worker") workerCompletedAt = reviewed.at(-1)?.notice.index;
+    if (role === "evaluator") {
+      const latestAttempt = launches.filter(({ args }) => args.agent === role).at(-1);
+      const latest = runs.find(({ launch }) => launch === latestAttempt);
+      const child = latest && loadChild(latest.notice);
+      const final = child?.filter((entry) => entry.message?.role === "assistant")
+        .map((entry) => text(entry.message.content)).filter(Boolean).at(-1) ?? "";
+      const approved = latest && reviewed.includes(latest) &&
+        /^### Outcome\s*\n\s*\*\*success\*\*\s*(?:\n|$)/m.test(final);
+      check("Evaluator explicitly approved the integrated change", approved);
+      if (approved) evaluatedAt = latest.notice.index;
+    }
   }
   check("Main agent committed after evaluator completion", actions.some(({ name, args, ok, index }) =>
-    ok && name === "bash" && index > evaluatedAt && /\bgit\s+commit\b/.test(args.command ?? "")));
+    ok && name === "bash" && index > evaluatedAt && /\bgit\s+commit\b/.test(args.command ?? "") &&
+    !mutations.some((mutation) => mutation.index > evaluatedAt && mutation.index < index)));
   const finalTodos = actions.findLast(({ name, ok, details }) =>
     name === "todo" && ok && Array.isArray(details?.todos))?.details.todos ?? [];
   check("Session todos closed, not cleared", finalTodos.some((todo) => todo.status === "done") &&
@@ -170,14 +208,32 @@ export function gradeRepo(dir, scenario, baseline) {
   ];
 }
 
-function main([command, target, option]) {
-  if (command === "prepare" || command === "run") {
+export function loadChildTrace(dir, { runId, sessionLabel, sessionValue, asyncDir }) {
+  if (sessionLabel !== "Session file" || typeof sessionValue !== "string" ||
+    typeof runId !== "string" || !/^[a-zA-Z0-9_-]+$/.test(runId)) return;
+  try {
+    const file = realpathSync(sessionValue);
+    if (!file.endsWith(".jsonl")) return;
+    // Retained children live beside parent.jsonl, not in temporary async artifacts.
+    const retainedRoot = join(realpathSync(dir), "parent", runId);
+    if (file.startsWith(retainedRoot + sep)) return readTrace(file);
+    if (typeof asyncDir === "string" && file.startsWith(realpathSync(asyncDir) + sep)) return readTrace(file);
+  } catch { /* No readable, valid child trace within an allowed root. */ }
+}
+
+async function main([command, target, option]) {
+  if (command === "prepare" || command === "run" || command === "run-rpc") {
     if (option && option !== "--force-skill") throw new Error(`Unknown option: ${option}`);
     if (command === "run" && !process.stdin.isTTY) throw new Error("Run this case from an interactive terminal.");
     const dir = prepare(target, { forced: option === "--force-skill" });
     const { prompt, forced } = JSON.parse(readFileSync(join(dir, "run.json"), "utf8"));
     console.log(`Run directory: ${dir}`);
     console.log(`Grade: node ${import.meta.filename} grade ${dir}`);
+    if (command === "run-rpc") {
+      const { runRpc } = await import("./autopilot-rpc.mjs");
+      await runRpc(dir);
+      await main(["grade", dir]);
+    }
     if (command === "run") {
       const terminal = openSync("/dev/tty", "r+");
       let result;
@@ -196,13 +252,10 @@ function main([command, target, option]) {
     const { name, baseline, prompt } = JSON.parse(readFileSync(join(dir, "run.json"), "utf8"));
     if (!Object.hasOwn(cases, name)) throw new Error(`Unknown case: ${name}`);
     const entries = readTrace(join(dir, "parent.jsonl"));
-    const child = ({ sessionLabel, sessionValue, asyncDir }) => {
-      if (sessionLabel !== "Session file" || typeof asyncDir !== "string" || typeof sessionValue !== "string") return;
-      try {
-        const file = realpathSync(sessionValue);
-        if (file.endsWith(".jsonl") && file.startsWith(realpathSync(asyncDir) + sep)) return readTrace(file);
-      } catch { /* No retained child trace. */ }
-    };
+    const child = (notice) => loadChildTrace(dir, {
+      ...notice, runId: notice.sessionValue?.match(/\/parent\/([a-zA-Z0-9_-]+)\//)?.[1] ?? notice.runId,
+      sessionValue: notice.sessionValue ?? join(dir, "parent", notice.runId, "run-0", "session.jsonl"),
+    });
     const checks = [...gradeTrace(entries, cases[name], child, prompt), ...gradeRepo(dir, cases[name], baseline)];
     for (const { name, args, ok } of evidence(entries).actions) {
       if (name === "subagent" && args.agent && !ok) console.log(`NOTE  ${args.agent} launch failed or was blocked`);
@@ -215,6 +268,6 @@ function main([command, target, option]) {
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
-  try { main(process.argv.slice(2)); }
+  try { await main(process.argv.slice(2)); }
   catch (error) { console.error(error.message); process.exitCode = 1; }
 }

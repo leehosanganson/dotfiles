@@ -2,6 +2,8 @@
 
 **Trigger:** Implementing a scoped feature or user-facing behavior.
 
+This playbook supplements, not replaces, the lifecycle stage skills. At each applicable stage's entry, the main agent must load and follow `/stage-plan`, `/stage-design`, `/stage-build`, `/stage-test`, or `/stage-deploy` for that stage before doing its work. Load only the active stage's guidance. Use Autopilot's applicable-stage routing and record why a stage is skipped or already complete; do not add Design to simple or read-only work that does not need it. Preserve the requested stopping point and approval boundaries.
+
 1. Invoke `/feature-worktree` at the start of new feature work unless the user explicitly requests the current checkout, the task is already in its intended isolated worktree, or worktrees are unsuitable. Keep branch creation local; pushing is deferred to an authorized PR workflow. Invoke `/project-context` unless repository conventions, branch, and PR state were already gathered in this session. Clarify expected behavior, constraints, and approval boundaries. The main agent owns this lifecycle and records concrete work as native todos in the format `(Task Name) - Stage (Plan/Implement/Test/...): (Description)`. Delegate only bounded, useful contributor tasks; retain stage sequencing, acceptance, integration, and verification.
 2. Invoke `/plan` when the feature spans several files or has an open decision. Skip it only for a one-file change with one obvious implementation.
 3. Invoke `/architect` and `/principle-foundational-thinking` when the feature changes a data shape, interface, or state ownership. Skip both when the change stays inside existing interfaces.

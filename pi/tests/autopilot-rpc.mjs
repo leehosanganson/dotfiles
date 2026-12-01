@@ -1,0 +1,66 @@
+import { spawn } from "node:child_process";
+import { createWriteStream, readFileSync } from "node:fs";
+import { join } from "node:path";
+
+export function pendingRuns(entries) {
+  const pending = new Set();
+  for (const entry of entries) {
+    const message = entry.message;
+    if (message?.role === "toolResult" && message.toolName === "subagent" && !message.isError && message.details?.asyncId) {
+      pending.add(message.details.asyncId);
+    }
+    if (entry.customType === "subagent-notify") for (const run of entry.details?.runs ?? []) pending.delete(run.runId);
+  }
+  return pending;
+}
+
+// RPC settling is not final while the subagent extension owns background work.
+export async function runRpc(dir, { timeoutMs = 600_000 } = {}) {
+  const { prompt, forced } = JSON.parse(readFileSync(join(dir, "run.json"), "utf8"));
+  const events = createWriteStream(join(dir, "events.jsonl"));
+  const errors = createWriteStream(join(dir, "stderr.log"));
+  const child = spawn("pi", ["--mode", "rpc", "--session", join(dir, "parent.jsonl")], {
+    cwd: join(dir, "repo"), stdio: ["pipe", "pipe", "pipe"],
+  });
+  child.stderr.pipe(errors);
+  let buffer = "";
+  let failure;
+  const deadline = setTimeout(() => {
+    failure = new Error(`Live case exceeded ${timeoutMs}ms; retained evidence at ${dir}`);
+    child.kill("SIGTERM");
+  }, timeoutMs);
+  child.stdout.on("data", (data) => {
+    events.write(data);
+    buffer += data.toString();
+    let end;
+    while ((end = buffer.indexOf("\n")) !== -1) {
+      const line = buffer.slice(0, end);
+      buffer = buffer.slice(end + 1);
+      try {
+        const event = JSON.parse(line);
+        if (event.type === "response" && event.success === false) {
+          failure = new Error(event.error ?? "RPC command failed");
+          child.stdin.end();
+        }
+        if (event.type === "agent_settled" && pendingRuns(readFileSync(join(dir, "parent.jsonl"), "utf8").trim().split("\n").map(JSON.parse)).size === 0) child.stdin.end();
+      } catch (error) {
+        failure = error;
+        child.stdin.end();
+      }
+    }
+  });
+  child.stdin.on("error", (error) => { failure ??= error; });
+  child.stdin.write(JSON.stringify({ id: "fixture", type: "prompt", message: forced ? `/skill:autopilot ${prompt}` : prompt }) + "\n");
+  try {
+    const code = await new Promise((resolve, reject) => {
+      child.once("error", reject);
+      child.once("close", resolve);
+    });
+    if (failure) throw failure;
+    if (code !== 0) throw new Error(`Pi exited with ${code}`);
+  } finally {
+    clearTimeout(deadline);
+    events.end();
+    errors.end();
+  }
+}

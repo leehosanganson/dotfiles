@@ -2,6 +2,8 @@
 
 **Trigger:** A coding defect has a concrete, observable failure.
 
+This playbook supplements, not replaces, the lifecycle stage skills. At each applicable stage's entry, the main agent must load and follow `/stage-plan`, `/stage-design`, `/stage-build`, `/stage-test`, or `/stage-deploy` for that stage before doing its work. Load only the active stage's guidance. Use Autopilot's applicable-stage routing and record why a stage is skipped or already complete; do not add Design to simple or read-only work that does not need it. Preserve the requested stopping point and approval boundaries.
+
 1. Invoke `/project-context` unless conventions were already gathered earlier in this session.
 2. Invoke `/principle-read-before-writing` on the failing path, its callers, and its tests before editing.
 3. Reproduce the failure before changing code. Invoke `/principle-prove-it-works` to choose evidence that exercises it. If reproduction is impossible, report the blocker; do not guess.

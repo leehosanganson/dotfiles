@@ -14,7 +14,7 @@ Use for multi-step work when bounded contributor tasks can reduce effort or add 
 
 ## Strict
 
-The main agent owns the lifecycle and each active stage. Use the current runtime's native agent or task mechanism only for bounded, useful contributor tasks; never delegate a whole stage or its ownership. Contributors do not need to spawn or delegate to other contributors. The main agent tracks tasks, integrates contributions, and verifies outcomes. If contributor dispatch is unavailable or not useful, the main agent performs the stage work and records any material limitation.
+The main agent owns the lifecycle and each active stage. Use the current runtime's native agent or task mechanism only for bounded, useful contributor tasks; never delegate a whole stage or its ownership. Contributors do not need to spawn or delegate to other contributors. The main agent tracks tasks, integrates contributions, and verifies outcomes. For optional contributor tasks only, if dispatch is unavailable or not useful, the main agent performs the stage work and records any material limitation. A required independent evaluator is not optional: if unavailable, report a blocker rather than substitute main-agent review or claim completion.
 
 ## Steps
 
@@ -45,4 +45,4 @@ Use the smallest useful delegation plan, but prefer useful parallel work over se
 
 ## Edge
 
-If no contributor mechanism is available, continue with the main agent's stage work and report the limitation; do not ask to replace a stage owner because the main agent already owns it.
+If no contributor mechanism is available, continue only work that does not depend on a required independent review and report the limitation. Optional tasks may fall back to the main agent; an unavailable required evaluator blocks publication and completion. Do not ask to replace a stage owner because the main agent already owns it.
