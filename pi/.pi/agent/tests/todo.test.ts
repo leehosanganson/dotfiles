@@ -4,13 +4,14 @@ import registerTodo from "../extensions/todo.ts";
 
 function createTodoTool() {
   let tool: any;
-  let command: any;
+  const commands = new Map<string, any>();
+  const handlers = new Map<string, any>();
   let status = "";
   let notification = "";
   const pi = {
-    on: () => {},
-    registerCommand: (_name: string, registered: unknown) => {
-      command = registered;
+    on: (event: string, handler: unknown) => handlers.set(event, handler),
+    registerCommand: (name: string, registered: unknown) => {
+      commands.set(name, registered);
     },
     registerTool: (registered: unknown) => {
       tool = registered;
@@ -19,6 +20,7 @@ function createTodoTool() {
   registerTodo(pi as never);
   const theme = { fg: (_color: string, text: string) => text };
   const ctx = {
+    mode: "tui",
     sessionManager: { getBranch: () => [] },
     ui: {
       setStatus: (_key: string, value: string) => {
@@ -31,16 +33,139 @@ function createTodoTool() {
     },
   } as never;
   return {
+    promptGuidelines: tool.promptGuidelines as string[],
     execute: async (params: Record<string, unknown>) => {
       const result = await tool.execute("test", params, undefined, undefined, ctx);
       return result;
     },
-    runCommand: async () => command.handler("", ctx),
+    runCommand: (name = "todos", args = "") => commands.get(name).handler(args, ctx),
+    input: (source = "interactive", streamingBehavior?: string) =>
+      handlers.get("input")?.({ source, streamingBehavior }, ctx),
+    startRequest: async (source = "interactive") => {
+      await handlers.get("input")?.({ source }, ctx);
+      await handlers.get("before_agent_start")?.({ messageType: "user" }, ctx);
+    },
+    startDialog: () => handlers.get("ui_prompt_start")?.({}, ctx),
+    settle: ({ outcome = "completed", pending = false, stopReason = "stop", continuing = false } = {}) =>
+      handlers.get("agent_before_settle")?.({
+        outcome,
+        continue: continuing,
+        context: {
+          pendingMessages: pending ? [{ role: "user" }] : [],
+          contextMessages: [{ role: "assistant", stopReason }],
+        },
+      }, ctx),
     renderResult: (result: unknown) => tool.renderResult(result, {}, ctx.ui.theme),
     getStatus: () => status,
     getNotification: () => notification,
   };
 }
+
+test("todo guides the agent to track session work natively and act on it", () => {
+  const guidance = createTodoTool().promptGuidelines?.join("\n") ?? "";
+  assert.match(guidance, /use the todo tool.*instead of creating TODO\.md/i);
+  assert.match(guidance, /take the next authorized action.*approval/i);
+});
+
+test("a clean stop with current open work requests one extra model turn", async () => {
+  const todo = createTodoTool();
+  await todo.startRequest();
+  await todo.execute({ action: "add", text: "Run the remaining checks" });
+
+  const result = await todo.settle();
+  assert.equal(result?.continue, true);
+  assert.equal(result.entries[0].type, "custom_message");
+  assert.equal(result.entries[0].display, false);
+  assert.match(result.entries[0].content, /approval/);
+
+  await todo.execute({ action: "add", text: "Check another case" });
+  assert.equal(await todo.settle(), undefined);
+});
+
+test("completing tracked work earns another turn for the remaining work", async () => {
+  const todo = createTodoTool();
+  await todo.startRequest();
+  await todo.execute({ action: "add", text: "Implement the fix" });
+  await todo.execute({ action: "add", text: "Verify the fix" });
+  assert.equal((await todo.settle())?.continue, true);
+
+  await todo.execute({ action: "toggle", id: 1 });
+  const result = await todo.settle();
+  assert.equal(result?.continue, true);
+  assert.match(result.entries[0].content, /#2/);
+  assert.doesNotMatch(result.entries[0].content, /#1/);
+  assert.equal(await todo.settle(), undefined);
+});
+
+test("continuation remains bounded even when the agent keeps closing todos", async () => {
+  const todo = createTodoTool();
+  await todo.startRequest();
+  for (let id = 1; id <= 4; id++) await todo.execute({ action: "add", text: `Check ${id}` });
+  assert.equal((await todo.settle())?.continue, true);
+  for (const id of [1, 2]) {
+    await todo.execute({ action: "toggle", id });
+    assert.equal((await todo.settle())?.continue, true);
+  }
+  await todo.execute({ action: "toggle", id: 3 });
+  assert.equal(await todo.settle(), undefined);
+});
+
+test("new requests don't continue stale todos but can continue newly reopened work", async () => {
+  const todo = createTodoTool();
+  await todo.startRequest();
+  await todo.execute({ action: "add", text: "Old task" });
+  await todo.startRequest();
+  await todo.execute({ action: "list" });
+  assert.equal(await todo.settle(), undefined);
+  await todo.execute({ action: "toggle", id: 1 });
+  assert.equal(await todo.settle(), undefined);
+  await todo.execute({ action: "toggle", id: 1 });
+  assert.equal((await todo.settle())?.continue, true);
+});
+
+test("settlement leaves closed work, errors, interruptions, and pending input alone", async () => {
+  const todo = createTodoTool();
+  await todo.startRequest();
+  await todo.execute({ action: "add", text: "Work in progress" });
+  assert.equal(await todo.settle({ outcome: "aborted" }), undefined);
+  assert.equal(await todo.settle({ outcome: "error" }), undefined);
+  assert.equal(await todo.settle({ stopReason: "length" }), undefined);
+  assert.equal(await todo.settle({ pending: true }), undefined);
+  assert.equal(await todo.settle({ continuing: true }), undefined);
+  await todo.execute({ action: "deprecate", id: 1 });
+  assert.equal(await todo.settle(), undefined);
+});
+
+test("todo continuation can be disabled and re-enabled", async () => {
+  const todo = createTodoTool();
+  await todo.startRequest();
+  await todo.execute({ action: "add", text: "Work in progress" });
+  await todo.runCommand("todo-continue", "off");
+  assert.equal(await todo.settle(), undefined);
+  await todo.runCommand("todo-continue", "on");
+  assert.equal((await todo.settle())?.continue, true);
+});
+
+test("extension-triggered requests don't initiate todo continuation", async () => {
+  const todo = createTodoTool();
+  await todo.startRequest("extension");
+  await todo.execute({ action: "add", text: "Background work" });
+  assert.equal(await todo.settle(), undefined);
+});
+
+test("steering and user dialogs suppress continuation for the current run", async () => {
+  const todo = createTodoTool();
+  await todo.startRequest();
+  await todo.execute({ action: "add", text: "Before steering" });
+  await todo.input("interactive", "steer");
+  await todo.execute({ action: "add", text: "After steering" });
+  assert.equal(await todo.settle(), undefined);
+
+  await todo.startRequest();
+  await todo.execute({ action: "add", text: "Before a decision" });
+  await todo.startDialog();
+  assert.equal(await todo.settle(), undefined);
+});
 
 test("toggle changes multiple selected todos and preserves single-id behavior", async () => {
   const todo = createTodoTool();

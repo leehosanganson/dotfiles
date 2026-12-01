@@ -27,7 +27,7 @@ test("the settings guide explains where to edit preferences and extension settin
   assert.match(guide, /Footer: \/powerline.*settings\.json/);
   assert.match(guide, /Subagents: settings\.json/);
   assert.match(guide, /Decision provider: \/so config.*pi-system-one\.json/);
-  assert.match(guide, /Session controls: \/goal, \/todos, \/auto-continue/);
+  assert.match(guide, /Session controls: \/goal, \/todos, \/auto-continue, \/todo-continue/);
 });
 
 test("the settings guide is silent without a UI", async () => {

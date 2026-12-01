@@ -16,7 +16,7 @@ Start with [`settings.json`](.pi/agent/settings.json). It groups Pi preferences,
 | Subagent availability, models, and effort                              | `subagents` in `<agent-dir>/settings.json`; see [subagent policy](subagents.md)                                                                            |
 | System One decision provider                                           | `/so config` or `<agent-dir>/pi-system-one.json`; `/so status` shows the current mode                                                                      |
 | Language servers and web access                                        | `<agent-dir>/lsp.json` and `<agent-dir>/web-search.json`, respectively                                                                                     |
-| Session focus, todo display, continuation after compaction             | `/goal`, `/todos`, `/auto-continue`; these do not edit `settings.json`                                                                                     |
+| Session focus, todo display, and automatic continuation                | `/goal`, `/todos`, `/todo-continue`, `/auto-continue`; these do not edit `settings.json`                                                                   |
 
 ## Session goals
 
@@ -53,6 +53,10 @@ These tests use Pi's extension loader and session manager. They do not call a mo
 The session `todo` tool lets the agent add, list, complete, reopen, deprecate, and clear tasks. Deprecated tasks can include a reason and stay in the session history, but they do not count as open work. The minimal Powerline status shows the number of open tasks.
 
 `/todos` switches between the full task list and the open-only list. Completed and deprecated tasks are hidden in the open-only view; the status line itself is display-only and does not have click actions.
+
+When an interactive request ends normally with todos it added or reopened still open, Pi automatically gives the model another turn to take the next authorized step. Up to two more turns are available, each earned by completing a different todo that was open at the first stop. Adding tasks or describing the next step does not earn more turns. Old todos alone do not trigger this check. It is skipped after an interruption, error, or user dialog, and does not override a pause or grant approval. Requests that do not track work with todos are unaffected.
+
+This check is on by default. Run `/todo-continue` to check its status, or `/todo-continue off` to disable it for the current session. The separate `/auto-continue` command still controls continuation after context compaction. Run `/reload` to pick up the updated extension in an open Pi session.
 
 ## Background subagents
 

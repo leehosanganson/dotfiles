@@ -39,10 +39,21 @@ const TodoParams = Type.Object({
   ),
 });
 
+const MAX_TODO_CONTINUATIONS = 3;
+
+interface TodoRequest {
+  todos: Set<Todo>;
+  continued: number;
+  remainingCredit: Set<Todo>;
+}
+
 export default function (pi: ExtensionAPI) {
   let todos: Todo[] = [];
   let nextId = 1;
   let showAllTodos = false;
+  let continueEnabled = true;
+  let interactiveInput = false;
+  let currentRequest: TodoRequest | undefined;
 
   const updateStatus = (ctx: ExtensionContext) => {
     const openCount = todos.filter((todo) => todo.status === "open").length;
@@ -70,6 +81,8 @@ export default function (pi: ExtensionAPI) {
     todos = [];
     nextId = 1;
     showAllTodos = false;
+    interactiveInput = false;
+    currentRequest = undefined;
 
     for (const entry of ctx.sessionManager.getBranch()) {
       if (entry.type !== "message") continue;
@@ -89,11 +102,71 @@ export default function (pi: ExtensionAPI) {
   pi.on("session_start", async (_event, ctx) => reconstructState(ctx));
   pi.on("session_tree", async (_event, ctx) => reconstructState(ctx));
 
+  pi.on("input", (event) => {
+    interactiveInput = event.source === "interactive" && !event.streamingBehavior;
+    currentRequest = undefined;
+  });
+  pi.on("before_agent_start", (event, ctx) => {
+    currentRequest = interactiveInput && event.messageType === "user" && ctx.mode === "tui"
+      ? { todos: new Set(), continued: 0, remainingCredit: new Set() }
+      : undefined;
+    interactiveInput = false;
+  });
+  pi.on("ui_prompt_start", () => { currentRequest = undefined; });
+
+  pi.on("agent_before_settle", (event) => {
+    const request = currentRequest;
+    if (!continueEnabled || !request || request.continued >= MAX_TODO_CONTINUATIONS ||
+        event.outcome !== "completed" || event.continue || event.context.pendingMessages.length) return;
+    const lastMessage = event.context.contextMessages.at(-1);
+    if (lastMessage?.role !== "assistant" || lastMessage.stopReason !== "stop") return;
+    const open = todos.filter((todo) => todo.status === "open" && request.todos.has(todo));
+    if (open.length === 0) return;
+
+    if (request.continued === 0) {
+      request.remainingCredit = new Set(open);
+    } else {
+      const completed = todos.filter((todo) => todo.status === "done" && request.remainingCredit.has(todo));
+      if (completed.length === 0) return;
+      for (const todo of completed) request.remainingCredit.delete(todo);
+    }
+    request.continued++;
+    const openIds = open.map((todo) => `#${todo.id}`);
+    return {
+      continue: true,
+      entries: [{
+        type: "custom_message",
+        customType: "todo-continuation",
+        display: false,
+        content: `Before finishing, reconcile these open todos from the current request: ${openIds.join(", ")}. ` +
+          "If the current request still calls for implementation, take the next concrete, authorized action, such as an edit or test. Do not repeat planning when you already have enough information to act. " +
+          "Keep read-only requests read-only. " +
+          "Do not resume paused or out-of-scope work, repeat a question already asked, bypass any approval, " +
+          "or poll for background work that will wake this session. If you already reported a real blocker, " +
+          "asked for a decision, or intentionally yielded, stop without repeating the reply. " +
+          "Close todos only when their outcome is verified.",
+      }],
+    };
+  });
+
+  pi.registerCommand("todo-continue", {
+    description: "Show or set automatic todo continuation (usage: /todo-continue [on|off])",
+    handler: async (args, ctx) => {
+      const arg = args.trim().toLowerCase();
+      if (arg === "on" || arg === "off") continueEnabled = arg === "on";
+      ctx.ui.notify(`Automatic todo continuation: ${continueEnabled ? "on" : "off"}`, "info");
+    },
+  });
+
   pi.registerTool({
     name: "todo",
     label: "Todo",
     description:
       "Manage this session's todo list: list, add (text), toggle (id or ids), deprecate (id, optional reason), or clear",
+    promptGuidelines: [
+      "Use the todo tool for session task tracking instead of creating TODO.md or another checklist file, unless the user explicitly asks for a repository file.",
+      "Write todos as concrete actions with verifiable outcomes. When implementation is requested and there is enough information, take the next authorized action in the same request instead of returning another plan. Stop for a real blocker, required approval, or an explicit pause.",
+    ],
     parameters: TodoParams,
     async execute(_toolCallId, params, _signal, _onUpdate, ctx) {
       let message: string;
@@ -123,6 +196,7 @@ export default function (pi: ExtensionAPI) {
             status: "open",
           };
           todos.push(todo);
+          currentRequest?.todos.add(todo);
           message = `Added todo #${todo.id}: ${todo.text}`;
           break;
         }
@@ -142,6 +216,7 @@ export default function (pi: ExtensionAPI) {
           const selected = [...new Set(ids)].map((id) => todos.find((todo) => todo.id === id)!);
           for (const todo of selected) {
             todo.status = todo.status === "open" ? "done" : "open";
+            if (todo.status === "open") currentRequest?.todos.add(todo);
             delete todo.reason;
           }
           message = selected

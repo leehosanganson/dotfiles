@@ -10,7 +10,7 @@ const guide = [
   "Subagents: settings.json has a subagents block for agent, model, and effort policy.",
   "Decision provider: /so config or pi-system-one.json; /so status shows the current mode.",
   "Language servers: lsp.json. Web search and fetch: web-search.json.",
-  "Session controls: /goal, /todos, /auto-continue (not settings.json).",
+  "Session controls: /goal, /todos, /auto-continue, /todo-continue (not settings.json).",
   "",
   "User files live in ~/.pi/agent unless PI_CODING_AGENT_DIR is set.",
   "Pi merges trusted project .pi/settings.json for supported settings; extensions can have their own rules.",
