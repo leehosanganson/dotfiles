@@ -42,6 +42,30 @@ test("allows only canonical skill instruction files in the configured trusted sk
   });
 });
 
+test("allows explicit read-only roots without allowing siblings or link escapes", () => {
+  withProject((root, outside) => {
+    const allowed = join(outside, "skills");
+    mkdirSync(join(allowed, "review", "references"), { recursive: true });
+    writeFileSync(join(allowed, "review", "references", "guide.md"), "guidance");
+    writeFileSync(join(outside, "private.md"), "private");
+    writeFileSync(join(allowed, ".env"), "private");
+    symlinkSync(join(outside, "private.md"), join(allowed, "escape.md"));
+    linkSync(join(outside, "private.md"), join(allowed, "hardlink.md"));
+    symlinkSync(allowed, join(outside, "skills-alias"));
+    const check = (tool: string, path: string) =>
+      guardEvaluatorFileToolCall(tool, { path }, root, join(outside, "unused"), [join(outside, "skills-alias")]);
+    assert.equal(check("ls", join(outside, "skills-alias")), undefined);
+    assert.equal(check("read", join(outside, "skills-alias", "review", "references", "guide.md")), undefined);
+    assert.equal(check("read", join(allowed, "review", "references", "guide.md")), undefined);
+    for (const path of [join(outside, "private.md"), join(allowed, ".env"), join(allowed, "escape.md"), join(allowed, "hardlink.md")]) {
+      assert.ok(check("read", path), path);
+    }
+    assert.ok(check("write", join(allowed, "new.md")));
+    assert.ok(check("read", allowed));
+    assert.ok(guardEvaluatorFileToolCall("read", { path: join(allowed, "review", "references", "guide.md") }, root, join(outside, "unused")));
+  });
+});
+
 test("allows reads of ordinary files under the project root", () => {
   withProject((root) => {
     writeFileSync(join(root, "src.ts"), "safe source");

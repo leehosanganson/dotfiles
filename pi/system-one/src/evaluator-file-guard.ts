@@ -77,6 +77,7 @@ export function guardEvaluatorFileToolCall(
   input: unknown,
   workingDirectory: string,
   trustedSkillsRoot = join(homedir(), ".pi", "agent", "skills"),
+  additionalReadRoots: readonly string[] = [],
 ): string | undefined {
   if (toolName !== "read" && toolName !== "ls") {
     return block("recursive search and non-file tools are disabled");
@@ -99,6 +100,26 @@ export function guardEvaluatorFileToolCall(
     targetPath = resolve(projectRoot, requestedPath);
   } catch {
     return block("the project path cannot be resolved");
+  }
+
+  for (const configuredRoot of additionalReadRoots) {
+    try {
+      const root = realpathSync(configuredRoot);
+      const lexicalRoot = resolve(configuredRoot);
+      const matchedRoot = isWithinRoot(lexicalRoot, targetPath)
+        ? lexicalRoot
+        : isWithinRoot(root, targetPath) ? root : undefined;
+      if (matchedRoot !== undefined) {
+        projectRoot = root;
+        if (hasSensitiveComponent(relative(matchedRoot, targetPath))) {
+          return block("credential and private-data paths are not allowed");
+        }
+        targetPath = resolve(root, relative(matchedRoot, targetPath));
+        break;
+      }
+    } catch {
+      // An unavailable additional root grants no access.
+    }
   }
 
   if (!isWithinRoot(projectRoot, targetPath)) {
@@ -156,12 +177,14 @@ export function installEvaluatorFileGuard(pi: {
       context: { cwd: string },
     ) => unknown,
   ) => unknown;
-}): void {
+}, additionalReadRoots: readonly string[] = []): void {
   pi.on("tool_call", (event, context) => {
     const reason = guardEvaluatorFileToolCall(
       event.toolName,
       event.input,
       context.cwd,
+      undefined,
+      additionalReadRoots,
     );
     return reason ? { block: true, reason } : undefined;
   });

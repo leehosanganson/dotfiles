@@ -118,7 +118,7 @@
       "evaluator": {
         "tools": ["read", "ls"],
         "subagentOnlyExtensions": [
-          "~/dotfiles/pi/system-one/src/evaluator-file-guard.ts"
+          "~/dotfiles/pi/system-one/src/evaluator-access.ts"
         ]
       },
       "coder": {
