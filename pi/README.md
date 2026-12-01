@@ -48,6 +48,20 @@ PI_PACKAGE_DIR=/path/to/pi-package node --test pi/tests/goal.test.mjs
 
 These tests use Pi's extension loader and session manager. They do not call a model or run the interactive UI.
 
+## Autopilot lifecycle evaluation
+
+Run these cases from an interactive terminal with your normal Pi configuration, including System One and `pi-subagents`. Each case starts Pi with one request in a disposable local Git repository. Let Pi work without nudges. Exit once work and any child runs have settled to see the score.
+
+```sh
+node pi/tests/autopilot-harness.mjs run bug
+node pi/tests/autopilot-harness.mjs run feature
+node pi/tests/autopilot-harness.mjs run plan-only
+```
+
+Repeat the same case with `--force-skill` to separate skill discovery from follow-through once Autopilot is loaded. The grader checks recorded skill loads and their order, worker and evaluator results, main-agent tests, and the local commit. It runs separate behavior assertions against the fixture. A claim in the final reply is not evidence. Delivery is local only; the harness does not test pull requests, CI, or deployment.
+
+Live runs consume model quota. The temporary repo is not a security sandbox. Grade only your own trusted fixture runs because grading executes their code. The launcher prints the retained run directory and the command to grade it again. Run the offline grader tests with `node --test pi/tests/autopilot-harness.test.mjs`.
+
 ## To-do lists
 
 The session `todo` tool lets the agent add, list, complete, reopen, deprecate, and clear tasks. Deprecated tasks can include a reason and stay in the session history, but they do not count as open work. The minimal Powerline status shows the number of open tasks.
