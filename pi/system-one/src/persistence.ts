@@ -38,10 +38,12 @@ function validate(value: unknown): StoredConfig {
     invalid("apiKey must stay in Pi credentials or environment");
   for (const key of Object.keys(v)) {
     if (
-      !["mode", "baseUrl", "model", "timeoutMs", "default", "providers"].includes(key)
+      !["advisoryEnabled", "mode", "baseUrl", "model", "timeoutMs", "default", "providers"].includes(key)
     )
       invalid("unknown field");
   }
+  if (v.advisoryEnabled !== undefined && typeof v.advisoryEnabled !== "boolean")
+    invalid("advisoryEnabled must be a boolean");
   if (v.mode !== undefined && !MODES.includes(v.mode as ConfigMode))
     invalid("mode must be model, typesafe, custom, native, or auto");
   if (

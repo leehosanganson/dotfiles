@@ -30,7 +30,7 @@ describe("agent tool action gate", () => {
         risk: { type: "score", score: 0.9, confidence: 0.99 },
         action: { type: "choice", choice: "allow", confidence: 0.99 },
       }).kind,
-      "planner",
+      "deny",
     );
   });
 
@@ -40,7 +40,7 @@ describe("agent tool action gate", () => {
         risk: { type: "score", score: 0.1, confidence: 0.9 },
         action: { type: "choice", choice: "deny", confidence: 0.9 },
       }).kind,
-      "block",
+      "deny",
     );
     assert.equal(decideAgentAction(undefined).kind, "block");
     assert.equal(

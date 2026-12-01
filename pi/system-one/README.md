@@ -14,17 +14,17 @@ pi install npm:pi-system-one
 
 Pi already supports Jev through `codemode`. It can classify one question or combine classification with other tool calls in a script. This extension exposes decisions as a dedicated `system_one` tool, with a `/judge` prompt and a skill that guides when to use it. Choose based on your workflow, not on a claim that either route is more accurate.
 
-| Need | Pi classifier through `codemode` | `pi-system-one` today |
-|---|---|---|
-| Setup | Enable `codemode`; sign in to the provider used by your selected classifier. | Install extension. HTTP mode uses a declared decision provider when configured, otherwise the active Pi chat model's endpoint and credentials. |
-| Agent interface | Script calls `models.classify()`; you choose model, state, and questions. | Model calls `system_one` directly. `/judge` and bundled skill provide usage guidance. |
-| One-off decisions | Write a `codemode` script even for a standalone classification. Useful if you already use scripts. | Call `system_one` without writing a script or enabling `codemode`. The same tool works mid-conversation when no other tool calls need orchestration. |
-| Multiple tool calls | A script can gather data, call a classifier, and filter results before they reach the model. | The tool batches decision questions over supplied state, but does not replace `codemode` for scripting other tools. |
-| Host availability | Requires a Pi host with `codemode` enabled and classifier models exposed to its scripts. | Loads as an extension without `codemode`; package also declares an OMP extension entry. Requires a host that supports this extension's APIs. |
-| Endpoints | Pi's registered classifier models, including Jev across supported providers. | A declared provider targets a System One protocol backend at `POST /v1/systemone`; other modes can use TypeSafe, local Reflex, or custom endpoints. |
-| Inputs | Pi classifier schema: object state, string question fields, `bool` for yes/no. | Accepts string or JSON state, `noul` for yes/no, and normalizes common argument aliases. |
-| Score output | Score and confidence. Choice answers still include probabilities. | Score, confidence, per-level probabilities, and legend when backend supplies them. |
-| Credentials | Pi resolves provider credentials, including saved provider logins. | A declared decision provider reads its configured API key file per call and sends it only to its configured endpoint. Otherwise, default HTTP mode resolves the active model's Pi credentials and headers per call. Explicit environment/session keys are limited to their configured endpoint; custom endpoints never inherit active-model credentials. |
+| Need                | Pi classifier through `codemode`                                                                   | `pi-system-one` today                                                                                                                                                                                                                                                                                                                                    |
+| ------------------- | -------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Setup               | Enable `codemode`; sign in to the provider used by your selected classifier.                       | Install extension. HTTP mode uses a declared decision provider when configured, otherwise the active Pi chat model's endpoint and credentials.                                                                                                                                                                                                           |
+| Agent interface     | Script calls `models.classify()`; you choose model, state, and questions.                          | Model calls `system_one` directly. `/judge` and bundled skill provide usage guidance.                                                                                                                                                                                                                                                                    |
+| One-off decisions   | Write a `codemode` script even for a standalone classification. Useful if you already use scripts. | Call `system_one` without writing a script or enabling `codemode`. The same tool works mid-conversation when no other tool calls need orchestration.                                                                                                                                                                                                     |
+| Multiple tool calls | A script can gather data, call a classifier, and filter results before they reach the model.       | The tool batches decision questions over supplied state, but does not replace `codemode` for scripting other tools.                                                                                                                                                                                                                                      |
+| Host availability   | Requires a Pi host with `codemode` enabled and classifier models exposed to its scripts.           | Loads as an extension without `codemode`; package also declares an OMP extension entry. Requires a host that supports this extension's APIs.                                                                                                                                                                                                             |
+| Endpoints           | Pi's registered classifier models, including Jev across supported providers.                       | A declared provider targets a System One protocol backend at `POST /v1/systemone`; other modes can use TypeSafe, local Reflex, or custom endpoints.                                                                                                                                                                                                      |
+| Inputs              | Pi classifier schema: object state, string question fields, `bool` for yes/no.                     | Accepts string or JSON state, `noul` for yes/no, and normalizes common argument aliases.                                                                                                                                                                                                                                                                 |
+| Score output        | Score and confidence. Choice answers still include probabilities.                                  | Score, confidence, per-level probabilities, and legend when backend supplies them.                                                                                                                                                                                                                                                                       |
+| Credentials         | Pi resolves provider credentials, including saved provider logins.                                 | A declared decision provider reads its configured API key file per call and sends it only to its configured endpoint. Otherwise, default HTTP mode resolves the active model's Pi credentials and headers per call. Explicit environment/session keys are limited to their configured endpoint; custom endpoints never inherit active-model credentials. |
 
 Pi's [v1.0.3 Codemode guide](https://github.com/earendil-works/pi/blob/v1.0.3/packages/coding-agent/docs/codemode.md) documents scripts, model calls, and orchestration. Its [CLI guide](https://github.com/earendil-works/pi/blob/v1.0.3/packages/coding-agent/docs/cli.md#enable-codemode) explains how to enable `codemode`. Pi extensions can also [call classifiers without Codemode](https://github.com/earendil-works/pi/blob/v1.0.3/packages/coding-agent/docs/models.md#use-classifier-models); the table compares the agent-facing Codemode route with this extension's agent-facing tool, not every way to write a Pi extension.
 
@@ -58,7 +58,6 @@ Without a declared decision provider, HTTP requests use the active Pi chat model
 
 <img width="1836" height="1092" alt="demo" src="https://github.com/user-attachments/assets/341c0e4a-d0e5-4df0-85d2-74ca2f316db5" />
 
-
 ### Custom endpoint
 
 For Reflex or another backend that supports `POST /v1/systemone`, run `/so config` and choose `custom`, or retain your existing environment setup:
@@ -71,8 +70,15 @@ export SYSTEM_ONE_MODEL=reflex
 
 `SYSTEM_ONE_BASE_URL` selects a custom endpoint when no mode is saved. A saved mode and custom endpoint win on restart. Model mode sends the active Pi model ID unless `SYSTEM_ONE_MODEL` overrides it; custom endpoints may require their own `SYSTEM_ONE_MODEL`.
 
-
 ---
+
+## Automatic-advice switch
+
+Run `/so off` to disable automatic operation advice and discovery ranking immediately, or `/so on` to restore them. `/so status` shows the effective state. The boolean `advisoryEnabled` is saved in `<agent-dir>/pi-system-one.json` and defaults to `true`. Provider configuration changes preserve this preference. Explicit manual `system_one` calls and `/judge` remain available when automatic advice is off.
+
+Set `SYSTEM_ONE_ADVISORY_ENABLED=false` (or `0`) to override the saved preference and disable automatic advice for a process. `true` (or `1`) forces it on. An invalid override disables automatic advice. The environment override remains authoritative even after `/so on` or `/so off`; those commands save the preference for future processes without an override. The override itself is not saved.
+
+System One never blocks or rewrites tool calls, forces child policy registration, or selects child models. Advisory failures leave ordinary execution unchanged. Pi permissions and project approval rules still apply. Reload or restart Pi after updating the extension; start a new session if an existing transcript contains obsolete gate instructions.
 
 ## Configuration
 

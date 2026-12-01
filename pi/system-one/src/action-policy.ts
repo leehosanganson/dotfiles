@@ -35,7 +35,7 @@ export interface AgentActionAnswers {
 
 export type AgentActionDecision =
   | { kind: "allow" }
-  | { kind: "planner" }
+  | { kind: "deny"; source: "model verdict" | "risk threshold"; reason: string }
   | { kind: "block"; reason: string };
 
 export function decideAgentAction(
@@ -68,8 +68,7 @@ export function decideAgentAction(
   const action = answers.action;
   if (
     action?.type !== "choice" ||
-    typeof action.choice !== "string" ||
-    !["allow", "planner", "deny"].includes(action.choice) ||
+    (action.choice !== "allow" && action.choice !== "deny") ||
     typeof action.confidence !== "number" ||
     !Number.isFinite(action.confidence) ||
     action.confidence < 0 ||
@@ -82,19 +81,10 @@ export function decideAgentAction(
   }
 
   if (action.choice === "deny") {
-    return { kind: "block", reason: "System One denied this tool call." };
+    return { kind: "deny", source: "model verdict", reason: "System One denied this tool call." };
   }
-  if (action.choice === "planner" || risk.score >= ACTION_RISK_THRESHOLD) {
-    return { kind: "planner" };
+  if (risk.score >= ACTION_RISK_THRESHOLD) {
+    return { kind: "deny", source: "risk threshold", reason: "System One denied this tool call because its risk score reached the planning threshold." };
   }
   return { kind: "allow" };
-}
-
-export function actionBlockReason(
-  decision: AgentActionDecision,
-  toolName: string,
-): string | undefined {
-  if (decision.kind === "allow") return undefined;
-  if (decision.kind === "block") return decision.reason;
-  return `System One routed this high-risk ${toolName} action to planning. If the action is still needed, seek a read-only planning review. A plan is not approval and does not authorize a retry.`;
 }

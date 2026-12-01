@@ -11,6 +11,7 @@ export interface SystemOneEnv {
   SYSTEM_ONE_API_KEY?: string;
   SYSTEM_ONE_MODEL?: string;
   SYSTEM_ONE_TIMEOUT_MS?: string;
+  SYSTEM_ONE_ADVISORY_ENABLED?: string;
 }
 
 export interface SystemOneExtConfig {
@@ -59,6 +60,7 @@ export interface ConfiguredModelConfig {
 }
 
 export interface StoredConfig {
+  advisoryEnabled?: boolean;
   mode?: ConfigMode;
   baseUrl?: string;
   model?: string;
@@ -89,6 +91,9 @@ export function loadSystemOneConfig(
 }
 
 export interface SessionConfig {
+  /** Saved/session preference; the environment override is evaluated separately. */
+  advisoryEnabled?: boolean;
+  advisoryRevision?: number;
   /** Current effective config (env + in-memory overrides). */
   current: SystemOneExtConfig;
   /** True when the key came from `/so config` (memory-only). */
@@ -120,6 +125,7 @@ export function createSessionConfig(
   if (!Number.isFinite(rawTimeout) || rawTimeout <= 0)
     throw new Error("SYSTEM_ONE_TIMEOUT_MS must be a positive number");
   return {
+    advisoryEnabled: stored.advisoryEnabled ?? true,
     mode,
     modeSource: stored.mode
       ? "saved"
@@ -128,8 +134,8 @@ export function createSessionConfig(
         : "default",
     ignoredEnvironmentEndpoint: Boolean(
       stored.mode &&
-        env.SYSTEM_ONE_BASE_URL &&
-        env.SYSTEM_ONE_BASE_URL !== baseUrl,
+      env.SYSTEM_ONE_BASE_URL &&
+      env.SYSTEM_ONE_BASE_URL !== baseUrl,
     ),
     current: {
       baseUrl,
@@ -149,8 +155,8 @@ export function createSessionConfig(
         mode === "native"
           ? undefined
           : mode === "model" || mode === "auto"
-            ? stored.model ??
-              (env.SYSTEM_ONE_BASE_URL ? undefined : env.SYSTEM_ONE_MODEL)
+            ? (stored.model ??
+              (env.SYSTEM_ONE_BASE_URL ? undefined : env.SYSTEM_ONE_MODEL))
             : mode === "typesafe"
               ? ((!env.SYSTEM_ONE_BASE_URL ||
                   isTypeSafeEndpoint(env.SYSTEM_ONE_BASE_URL)) &&
@@ -167,6 +173,25 @@ export function createSessionConfig(
         ? { default: stored.default, providers: stored.providers }
         : undefined,
   };
+}
+
+export function parseAdvisoryOverride(value: string): boolean {
+  if (value === "true" || value === "1") return true;
+  if (value === "false" || value === "0") return false;
+  throw new Error("SYSTEM_ONE_ADVISORY_ENABLED must be true or false (1 or 0)");
+}
+
+export function automaticAdviceEnabled(
+  session: SessionConfig,
+  env: SystemOneEnv = process.env,
+): boolean {
+  const override = env.SYSTEM_ONE_ADVISORY_ENABLED;
+  if (override === undefined) return session.advisoryEnabled !== false;
+  try {
+    return parseAdvisoryOverride(override);
+  } catch {
+    return false;
+  }
 }
 
 /** Empty session for `/so config` when no env is present. */
@@ -237,6 +262,7 @@ export function describeConfig(session: SessionConfig): string {
               : "  api key: from environment";
   return [
     "System One:",
+    `  automatic advice: ${automaticAdviceEnabled(session) ? "on" : "off"}${process.env.SYSTEM_ONE_ADVISORY_ENABLED !== undefined ? " (environment override)" : ""}; manual judgments remain available`,
     `  mode: ${session.mode} (${session.modeSource})`,
     ...(session.mode === "auto"
       ? [
@@ -248,7 +274,7 @@ export function describeConfig(session: SessionConfig): string {
       : []),
     `  ${session.mode === "auto" ? "HTTP fallback endpoint" : "endpoint"}: ${c.baseUrl || (session.mode === "model" && session.decisionModel ? "configured decision provider" : session.mode === "auto" || session.mode === "model" ? "active Pi model" : "none")}`,
     keyLine,
-    `  model: ${session.decisionModel && session.mode === "model" ? `${session.decisionModel.default.provider}/${session.decisionModel.default.model}` : c.model ?? ((session.mode === "model" || session.mode === "auto") ? "active Pi model" : "server default")}`,
+    `  model: ${session.decisionModel && session.mode === "model" ? `${session.decisionModel.default.provider}/${session.decisionModel.default.model}` : (c.model ?? (session.mode === "model" || session.mode === "auto" ? "active Pi model" : "server default"))}`,
     `  timeout: ${c.timeoutMs}ms`,
   ].join("\n");
 }

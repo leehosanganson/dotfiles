@@ -1134,11 +1134,11 @@ export function buildSystemOneTool(deps: {
       "Use system_one for bounded judgments over supplied evidence, including classification, routing, and selecting among plausible optional tools, skills, files, strategies, implementations, models, or providers before loading their full context",
 
     promptGuidelines: [
-      "Whenever you encounter a bounded judgment over supplied or retrieved evidence, including as an intermediate step in a larger task, call system_one instead of making the judgment yourself. A bounded judgment is choosing among explicit alternatives, making a yes/no judgment, or rating something on an ordered scale.",
+      "When a bounded judgment over supplied evidence would help, consider system_one. Its results are optional advice, not authorization or an execution gate. A bounded judgment is choosing among explicit alternatives, making a yes/no judgment, or rating something on an ordered scale.",
 
       "Common bounded-choice patterns include classification into known labels, selecting among plausible candidate tools or skills, routing among models/providers, and choosing among plausible strategies or implementations. These are examples, not an exhaustive list; recognize other bounded decisions from their structure.",
 
-      "Before reading full optional skills, tools, or files for a substantive task, when several candidates could help, shortlist them from the request, workflow indexes, descriptions, repository structure, and focused search results; then call system_one to estimate the probability each candidate is worth loading. Use one choice with a described none option when exactly one candidate should be selected; use one batched noul per candidate when several may independently apply. Load the likely useful optional resources and continue; do not wait for certainty or let low probabilities overrule workflow rules.",
+      "Before reading full optional skills, tools, or files for a substantive task, when several candidates could help, shortlist them from the request, workflow indexes, descriptions, repository structure, and focused search results; optionally call system_one to estimate the probability each candidate is worth loading. Use one choice with a described none option when exactly one candidate should be selected; use one batched noul per candidate when several may independently apply. Load the likely useful optional resources and continue; do not wait for certainty or let low probabilities overrule workflow rules.",
 
       "System One must not decide whether to load mandatory workflow or safety guidance, explicitly requested resources, required checks, or approval requirements; load and follow those directly. Optional-context selection is advisory and never authorizes an action.",
 
@@ -1156,9 +1156,8 @@ export function buildSystemOneTool(deps: {
 
       "Use system_one when you need to make fast decisions in bulk",
 
-      "System One routes each new user task and gates every Pi tool call before execution, except the system_one decision tool itself. Missing configuration, failed calls, or malformed decision data block the action. Use separate single-child calls for parallel work; workflow scripts, task arrays, chains, and nested workflow launches are blocked. A high-risk child launch is rewritten to a planning-only handoff. The router chooses the highest-priority model that LiteLLM currently reports healthy; health is not a quota guarantee. After reading the planner's output, reassess any next tool call. A `plan reviewed` label records that the parent reviewed a plan; it is not a human approval or a bypass for project approval rules.",
+      "System One automatic advice never blocks tools, rewrites child launches, or grants authorization. Missing configuration, service failures, and invalid automatic judgments do not prevent normal work. /so off disables automatic advice; explicit manual judgments remain available. Follow Pi permissions and project approval rules independently.",
 
-      "Do not use parallel task arrays, chains, or workflow scripts with subagent. To run independent workers in parallel, make separate single-child calls in the same assistant turn; each is judged and routed independently.",
     ],
 
     prepareArguments: (args) => prepareSystemOneArgs(args),

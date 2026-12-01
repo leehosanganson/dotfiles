@@ -5,6 +5,7 @@ import { isAbsolute, join } from "node:path";
 import {
   HttpSystemOneProvider,
   SystemOneHttpError,
+  SystemOneProtocolError,
   type QuestionMap,
   type SystemOneCallOptions,
   type SystemOneProvider,
@@ -293,6 +294,9 @@ class DeclaredModelProvider implements SystemOneProvider {
         error.status <= 599
       )
         this.onHttpStatus?.(error.status);
+      if (error instanceof SystemOneProtocolError) {
+        throw new SystemOneProtocolError("Configured System One model returned an invalid response.");
+      }
       throw new Error(
         "Configured System One model request failed; check provider configuration and availability.",
       );

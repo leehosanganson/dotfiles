@@ -209,6 +209,7 @@ describe("so command", () => {
       registerSystemOneCommands(pi, store, path);
       await cap.handler?.("config native", ctxFor([], cap));
       assert.deepEqual(loadStoredConfig(path), {
+        advisoryEnabled: true,
         mode: "native",
         timeoutMs: 10_000,
         ...declaration,
@@ -466,7 +467,7 @@ describe("so command", () => {
     registerSystemOneCommands(pi, {});
     assert.deepEqual(
       cap.completions?.("").map((c) => c.value),
-      ["config", "status", "debug"],
+      ["config", "status", "debug", "on", "off"],
     );
     assert.deepEqual(
       cap.completions?.("S").map((c) => c.value),

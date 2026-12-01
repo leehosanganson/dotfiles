@@ -36,9 +36,7 @@ describe("extension resources", () => {
           handlers[name] ??= [];
           handlers[name].push(handler);
         },
-      } as never, {
-        registerChildPolicy: async () => ({ dispose: () => {} }),
-      });
+      } as never);
       let warning = "";
       handlers.session_start[0]?.(
         { reason: "startup" } as never,
@@ -129,7 +127,7 @@ describe("extension resources", () => {
     try {
       process.env.PI_CODING_AGENT_DIR = dir;
       process.env.SYSTEM_ONE_BASE_URL = "https://api.typesafe.ai";
-      writeFileSync(join(dir, "pi-system-one.json"), '{"mode":"native"}');
+      writeFileSync(join(dir, "pi-system-one.json"), '{"mode":"native","advisoryEnabled":false}');
       let tool: ReturnType<typeof buildSystemOneTool> | undefined;
       let command: ((args: string, ctx: never) => Promise<void>) | undefined;
       piSystemOneExtension({

@@ -13,7 +13,7 @@ import {
 } from "./config.ts";
 import { DebugHistory, observedProvider } from "./debug.ts";
 import { DebugOverlay, debugSummary } from "./debug-ui.ts";
-import { saveStoredConfig } from "./persistence.ts";
+import { loadStoredConfig, saveStoredConfig } from "./persistence.ts";
 import { buildSystemOneTool } from "./tool.ts";
 
 export interface SessionStore {
@@ -50,9 +50,9 @@ export function registerSystemOneCommands(
     const current = store.session ?? createSessionConfig();
     const modes: ConfigMode[] = [
       current.mode,
-      ...(["model", "typesafe", "custom", "native", "auto"] as ConfigMode[]).filter(
-        (mode) => mode !== current.mode,
-      ),
+      ...(
+        ["model", "typesafe", "custom", "native", "auto"] as ConfigMode[]
+      ).filter((mode) => mode !== current.mode),
     ];
     const descriptions: Record<ConfigMode, string> = {
       model: "Active Pi chat model (HTTP)",
@@ -77,10 +77,14 @@ export function registerSystemOneCommands(
         ? modes[options.indexOf(modeRaw)]
         : (modeRaw.trim().toLowerCase() as ConfigMode);
     if (!mode || !modes.includes(mode)) {
-      ctx.ui.notify("Choose model, typesafe, custom, native, or auto.", "error");
+      ctx.ui.notify(
+        "Choose model, typesafe, custom, native, or auto.",
+        "error",
+      );
       return;
     }
     const next: SessionConfig = {
+      advisoryEnabled: current.advisoryEnabled,
       current: { ...current.current },
       mode,
       modeSource: "session",
@@ -97,8 +101,7 @@ export function registerSystemOneCommands(
       next.keyInMemory = false;
     } else if (mode === "typesafe" || mode === "auto") {
       next.current.baseUrl = mode === "typesafe" ? TYPESAFE_BASE_URL : "";
-      next.current.model =
-        mode === "typesafe" ? "jev-latest" : undefined;
+      next.current.model = mode === "typesafe" ? "jev-latest" : undefined;
       // A key exported for a custom endpoint must not follow a mode switch.
       next.current.apiKey =
         !process.env.SYSTEM_ONE_BASE_URL ||
@@ -170,11 +173,12 @@ export function registerSystemOneCommands(
     }
     next.ignoredEnvironmentEndpoint = Boolean(
       process.env.SYSTEM_ONE_BASE_URL &&
-        process.env.SYSTEM_ONE_BASE_URL !== next.current.baseUrl,
+      process.env.SYSTEM_ONE_BASE_URL !== next.current.baseUrl,
     );
     if (configPath) {
       try {
         saveStoredConfig(configPath, {
+          advisoryEnabled: current.advisoryEnabled ?? true,
           mode,
           ...(mode === "custom"
             ? {
@@ -198,6 +202,8 @@ export function registerSystemOneCommands(
         return;
       }
     }
+    current.advisoryRevision = (current.advisoryRevision ?? 0) + 1;
+    next.advisoryRevision = current.advisoryRevision;
     store.session = next;
     ctx.ui.notify(
       next.keyInMemory
@@ -246,15 +252,43 @@ export function registerSystemOneCommands(
     );
   }
 
+  async function cmdAdvice(
+    enabled: boolean,
+    ctx: ExtensionCommandContext,
+  ): Promise<void> {
+    const current = store.session ?? createSessionConfig();
+    if (configPath) {
+      try {
+        saveStoredConfig(configPath, {
+          ...loadStoredConfig(configPath),
+          advisoryEnabled: enabled,
+        });
+      } catch {
+        ctx.ui.notify(
+          "Could not save automatic-advice preference. Session unchanged.",
+          "error",
+        );
+        return;
+      }
+    }
+    current.advisoryRevision = (current.advisoryRevision ?? 0) + 1;
+    store.session = { ...current, advisoryEnabled: enabled };
+    ctx.ui.notify(
+      `Automatic advice preference ${enabled ? "on" : "off"}${configPath ? " (saved)" : " (session only)"}.\n${describeConfig(store.session)}`,
+      "info",
+    );
+  }
+
   pi.registerCommand("so", {
-    description: "System One config (/so status for current)",
+    description: "System One: /so on, off, status, config, or debug",
     getArgumentCompletions: (prefix: string) =>
-      ["config", "status", "debug"]
+      ["config", "status", "debug", "on", "off"]
         .filter((c) => c.startsWith(prefix.trim().toLowerCase()))
         .map((c) => ({ value: c, label: c })),
     handler: async (args, ctx) => {
       const [cmd, mode] = args.trim().toLowerCase().split(/\s+/);
-      if (cmd === "status") await cmdStatus(ctx);
+      if (cmd === "on" || cmd === "off") await cmdAdvice(cmd === "on", ctx);
+      else if (cmd === "status") await cmdStatus(ctx);
       else if (cmd === "debug") await cmdDebug(ctx);
       else await cmdConfig(ctx, cmd === "config" ? mode : undefined);
     },

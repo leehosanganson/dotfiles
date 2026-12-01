@@ -9,7 +9,7 @@ import {
   type ToolResultEvent,
 } from "@earendil-works/pi-coding-agent";
 import { SystemOne, type JsonValue } from "../system-one-core/src/index.ts";
-import type { SessionConfig } from "./config.ts";
+import { automaticAdviceEnabled, type SessionConfig } from "./config.ts";
 import { resolveSessionProvider } from "./provider.ts";
 
 const MAX_TASK_CHARS = 1200;
@@ -295,61 +295,143 @@ async function evaluateOperation(advice: PendingAdvice, ctx: ExtensionContext, s
 export function installAutomaticDecisionAdvice(
   pi: ExtensionAPI,
   getSession: () => SessionConfig,
-  evaluate: EvaluateOperation = (advice, ctx) => evaluateOperation(advice, ctx, getSession()),
-  rankCandidates: EvaluateCandidates = (task, candidates, query, ctx) => evaluateCandidates(task, candidates, query, ctx, getSession()),
+  evaluate: EvaluateOperation = (advice, ctx) =>
+    evaluateOperation(advice, ctx, getSession()),
+  rankCandidates: EvaluateCandidates = (task, candidates, query, ctx) =>
+    evaluateCandidates(task, candidates, query, ctx, getSession()),
 ): void {
-  const pending = new Map<string, Promise<AdviceResult | undefined>>();
+  const pending = new Map<
+    string,
+    {
+      session: SessionConfig;
+      revision: number;
+      evaluation: Promise<AdviceResult | undefined>;
+    }
+  >();
   let evaluationsThisTurn = 0;
+  let generation = 0;
+
+  pi.on("session_shutdown", () => {
+    generation += 1;
+    pending.clear();
+  });
 
   pi.on("turn_start", () => {
+    generation += 1;
+    pending.clear();
     evaluationsThisTurn = 0;
   });
 
   pi.on("tool_call", (event, ctx) => {
-    if (!isToolCallEventType("bash", event) && !isToolCallEventType("read", event) && !isToolCallEventType("edit", event) && !isToolCallEventType("write", event)) return;
-    const advice = operationAdvice(event, ctx);
-    if (!advice || evaluationsThisTurn >= MAX_EVALUATIONS_PER_TURN) return;
-    evaluationsThisTurn += 1;
-    // Provider errors produce no advisory and never affect the original operation.
-    pending.set(event.toolCallId, evaluate(advice, ctx).catch(() => undefined));
+    try {
+      if (!automaticAdviceEnabled(getSession())) {
+        pending.clear();
+        return;
+      }
+      if (
+        !isToolCallEventType("bash", event) &&
+        !isToolCallEventType("read", event) &&
+        !isToolCallEventType("edit", event) &&
+        !isToolCallEventType("write", event)
+      )
+        return;
+      const advice = operationAdvice(event, ctx);
+      if (!advice || evaluationsThisTurn >= MAX_EVALUATIONS_PER_TURN) return;
+      evaluationsThisTurn += 1;
+      // Provider errors produce no advisory and never affect the original operation.
+      const session = getSession();
+      pending.set(event.toolCallId, {
+        session,
+        revision: session.advisoryRevision ?? 0,
+        evaluation: evaluate(advice, ctx).catch(() => undefined),
+      });
+    } catch {
+      // Advice preparation must not turn into a tool execution gate.
+    }
   });
 
   pi.on("tool_result", async (event: ToolResultEvent, ctx) => {
-    if (event.toolName === "find" || event.toolName === "ls") {
-      const discovery = discoveryCandidates(event.toolName, event.input, event.content, ctx.cwd);
-      if (discovery && evaluationsThisTurn < MAX_EVALUATIONS_PER_TURN) {
-        evaluationsThisTurn += 1;
-        let timeout: ReturnType<typeof setTimeout> | undefined;
-        const task = latestUserRequest(ctx);
-        const scores = await Promise.race([
-          rankCandidates(task, discovery.candidates, discovery.query, ctx).catch(() => undefined),
-          new Promise<undefined>((resolve) => {
-            timeout = setTimeout(() => resolve(undefined), MAX_JUDGE_MS + 250);
-          }),
-        ]);
-        if (timeout) clearTimeout(timeout);
-        const ranking = scores ? formatCandidateRanking(scores) : undefined;
-        if (ranking) return { content: [...event.content, { type: "text" as const, text: ranking }] };
+    try {
+      if (!automaticAdviceEnabled(getSession())) {
+        pending.clear();
+        return;
       }
-    }
+      const session = getSession();
+      const revision = session.advisoryRevision ?? 0;
+      const resultGeneration = generation;
+      const stillEnabled = () =>
+        generation === resultGeneration &&
+        (session.advisoryRevision ?? 0) === revision &&
+        automaticAdviceEnabled(getSession());
+      if (event.toolName === "find" || event.toolName === "ls") {
+        const discovery = discoveryCandidates(
+          event.toolName,
+          event.input,
+          event.content,
+          ctx.cwd,
+        );
+        if (discovery && evaluationsThisTurn < MAX_EVALUATIONS_PER_TURN) {
+          evaluationsThisTurn += 1;
+          let timeout: ReturnType<typeof setTimeout> | undefined;
+          const task = latestUserRequest(ctx);
+          const scores = await Promise.race([
+            rankCandidates(
+              task,
+              discovery.candidates,
+              discovery.query,
+              ctx,
+            ).catch(() => undefined),
+            new Promise<undefined>((resolve) => {
+              timeout = setTimeout(
+                () => resolve(undefined),
+                MAX_JUDGE_MS + 250,
+              );
+            }),
+          ]);
+          if (timeout) clearTimeout(timeout);
+          const ranking = scores ? formatCandidateRanking(scores) : undefined;
+          if (ranking && stillEnabled())
+            return {
+              content: [
+                ...event.content,
+                { type: "text" as const, text: ranking },
+              ],
+            };
+        }
+      }
 
-    const evaluation = pending.get(event.toolCallId);
-    if (!evaluation) return;
-    pending.delete(event.toolCallId);
-    let timeout: ReturnType<typeof setTimeout> | undefined;
-    const result = await Promise.race([
-      evaluation,
-      new Promise<undefined>((resolve) => {
-        timeout = setTimeout(() => resolve(undefined), MAX_JUDGE_MS + 250);
-      }),
-    ]);
-    if (timeout) clearTimeout(timeout);
-    if (!result || !shouldSurfaceAdvice(result.probability)) return;
-    return {
-      content: [
-        ...event.content,
-        { type: "text" as const, text: adviceMessage(result.advice, result.probability) },
-      ],
-    };
+      const entry = pending.get(event.toolCallId);
+      if (!entry) return;
+      pending.delete(event.toolCallId);
+      if ((entry.session.advisoryRevision ?? 0) !== entry.revision) return;
+      let timeout: ReturnType<typeof setTimeout> | undefined;
+      const result = await Promise.race([
+        entry.evaluation,
+        new Promise<undefined>((resolve) => {
+          timeout = setTimeout(() => resolve(undefined), MAX_JUDGE_MS + 250);
+        }),
+      ]);
+      if (timeout) clearTimeout(timeout);
+      if (
+        !stillEnabled() ||
+        !result ||
+        !Number.isFinite(result.probability) ||
+        result.probability > 1 ||
+        !shouldSurfaceAdvice(result.probability)
+      )
+        return;
+      return {
+        content: [
+          ...event.content,
+          {
+            type: "text" as const,
+            text: adviceMessage(result.advice, result.probability),
+          },
+        ],
+      };
+    } catch {
+      // Keep the original result on preparation or provider failure.
+      pending.delete(event.toolCallId);
+    }
   });
 }
