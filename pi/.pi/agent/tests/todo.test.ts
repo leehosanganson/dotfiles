@@ -46,6 +46,11 @@ function createTodoTool() {
       await handlers.get("before_agent_start")?.({ messageType: "user" }, ctx);
     },
     startDialog: () => handlers.get("ui_prompt_start")?.({}, ctx),
+    compact: () => handlers.get("session_compact")?.({}, ctx),
+    wake: (customType = "subagent-notify") =>
+      handlers.get("before_agent_start")?.({ messageType: "custom", message: { customType } }, ctx),
+    toolResult: (toolName = "edit", isError = false, command = "", output = "") =>
+      handlers.get("tool_result")?.({ toolName, isError, input: { command }, content: [{ type: "text", text: output }] }, ctx),
     settle: ({ outcome = "completed", pending = false, stopReason = "stop", continuing = false } = {}) =>
       handlers.get("agent_before_settle")?.({
         outcome,
@@ -190,6 +195,106 @@ test("compaction-style extension requests can explicitly resume but do not adopt
   assert.equal(await todo.settle(), undefined);
   assert.equal((await todo.execute({ action: "resume", ids: [1] })).isError, false);
   assert.equal((await todo.settle())?.continue, true);
+  assert.equal(await todo.settle(), undefined);
+});
+
+test("compaction retains selected work and its continuation budget", async () => {
+  const todo = createTodoTool();
+  await todo.startRequest();
+  await todo.execute({ action: "add", text: "Unrelated work" });
+  await todo.startRequest();
+  await todo.execute({ action: "add", text: "Authorized work" });
+  await todo.compact();
+  await todo.startRequest("extension");
+  const result = await todo.settle();
+  assert.equal(result?.continue, true);
+  assert.match(result.entries[0].content, /#2/);
+  assert.doesNotMatch(result.entries[0].content, /#1/);
+  await todo.compact();
+  await todo.startRequest("extension");
+  assert.equal(await todo.settle(), undefined);
+});
+
+test("background wakes retain scope and expose it without adopting stale work", async () => {
+  const todo = createTodoTool();
+  await todo.startRequest();
+  await todo.execute({ action: "add", text: "Paused old work" });
+  await todo.startRequest();
+  await todo.execute({ action: "add", text: "Current work" });
+  const started = await todo.wake();
+  assert.match(started?.message.content ?? "", /#2: Current work/);
+  assert.doesNotMatch(started?.message.content ?? "", /#1/);
+  assert.equal((await todo.settle())?.continue, true);
+  await todo.wake("subagent_control_notice");
+  assert.equal(await todo.settle(), undefined);
+  await todo.wake();
+  assert.equal((await todo.settle())?.continue, true);
+});
+
+test("successful edits earn bounded continuation without closing a broad todo", async () => {
+  const todo = createTodoTool();
+  await todo.startRequest();
+  await todo.execute({ action: "add", text: "Implement, test, and review" });
+  assert.equal((await todo.settle())?.continue, true);
+  await todo.toolResult("edit", true);
+  assert.equal(await todo.settle(), undefined);
+  await todo.toolResult("read");
+  assert.equal(await todo.settle(), undefined);
+  await todo.toolResult();
+  assert.equal((await todo.settle())?.continue, true);
+  await todo.toolResult();
+  assert.equal((await todo.settle())?.continue, true);
+  await todo.toolResult();
+  assert.equal(await todo.settle(), undefined);
+});
+
+test("test progress earns credit but errors and inspection commands do not", async () => {
+  const todo = createTodoTool();
+  await todo.startRequest();
+  await todo.execute({ action: "add", text: "Verify the behavior" });
+  assert.equal((await todo.settle())?.continue, true);
+  await todo.toolResult("bash", true, "node --test example.test.mjs");
+  assert.equal(await todo.settle(), undefined);
+  await todo.toolResult("bash", false, "node --test example.test.mjs", "Command exited with code 1");
+  assert.equal(await todo.settle(), undefined);
+  for (const command of ["git status --short", "cat test/example.txt", "git diff -- test/example.ts", "echo check", "echo ok && node --test ignored.mjs", "node script.mjs --test"]) {
+    await todo.toolResult("bash", false, command);
+    assert.equal(await todo.settle(), undefined, command);
+  }
+  await todo.toolResult("bash", false, "node --test example.test.mjs");
+  assert.equal((await todo.settle())?.continue, true);
+});
+
+test("pause clears authorization across compaction and background notifications", async () => {
+  const todo = createTodoTool();
+  await todo.startRequest();
+  await todo.execute({ action: "add", text: "Blocked work" });
+  assert.equal((await todo.execute({ action: "pause" })).isError, true);
+  assert.equal((await todo.execute({ action: "pause", reason: "User decision required" })).isError, false);
+  await todo.compact();
+  await todo.startRequest("extension");
+  await todo.wake();
+  assert.equal(await todo.settle(), undefined);
+  assert.equal((await todo.execute({ action: "resume", ids: [1] })).isError, true);
+  await todo.startRequest();
+  assert.equal((await todo.execute({ action: "resume", ids: [1] })).isError, false);
+  assert.equal((await todo.settle())?.continue, true);
+});
+
+test("unrelated requests and interruptions do not inherit continuation scope", async () => {
+  const todo = createTodoTool();
+  await todo.startRequest();
+  await todo.execute({ action: "add", text: "Old work" });
+  await todo.compact();
+  await todo.startRequest();
+  assert.equal(await todo.settle(), undefined);
+  await todo.execute({ action: "resume", ids: [1] });
+  await todo.wake("unrelated-extension");
+  assert.equal(await todo.settle(), undefined);
+  await todo.startRequest();
+  await todo.execute({ action: "resume", ids: [1] });
+  await todo.settle({ outcome: "aborted" });
+  await todo.wake();
   assert.equal(await todo.settle(), undefined);
 });
 

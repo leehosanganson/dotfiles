@@ -48,4 +48,32 @@ test("Pi loader exposes resume and reattaches open work after a compaction-style
   assert.equal(result.details.todos[0].status, "open");
   assert.equal((await emit("agent_before_settle", settled))?.continue, true);
   assert.equal(await emit("agent_before_settle", settled), undefined);
+
+  await emit("session_compact", { reason: "manual", willRetry: false });
+  await emit("input", { source: "extension", text: "Resume after compaction" });
+  const compactStart = await emit("before_agent_start", { messageType: "user", prompt: "Resume after compaction" });
+  assert.match(compactStart.message.content, /#7: Verify pending change/);
+  assert.equal(await emit("agent_before_settle", settled), undefined);
+
+  const wake = await emit("before_agent_start", {
+    messageType: "custom", message: { customType: "subagent-notify", content: "Review completed" },
+  });
+  assert.match(wake.message.content, /#7: Verify pending change/);
+  assert.equal((await emit("agent_before_settle", settled))?.continue, true);
+  await emit("before_agent_start", {
+    messageType: "custom", message: { customType: "subagent-notify", content: "Second result" },
+  });
+  assert.equal((await emit("agent_before_settle", settled))?.continue, true);
+  await emit("session_compact");
+  await emit("input", { source: "extension" });
+  await emit("before_agent_start", { messageType: "user", prompt: "Continue" });
+  assert.equal(await emit("agent_before_settle", settled), undefined);
+
+  const paused = await tool.execute("pause", { action: "pause", reason: "User decision required" }, undefined, undefined, ctx);
+  assert.equal(paused.isError, false);
+  await emit("before_agent_start", {
+    messageType: "custom", message: { customType: "subagent-notify", content: "Unrelated result" },
+  });
+  assert.equal(await emit("agent_before_settle", settled), undefined);
+  assert.equal((await tool.execute("resume", { action: "resume", ids: [7] }, undefined, undefined, ctx)).isError, true);
 });

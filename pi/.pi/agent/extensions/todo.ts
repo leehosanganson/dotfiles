@@ -24,7 +24,7 @@ interface TodoDetails {
 }
 
 const TodoParams = Type.Object({
-  action: StringEnum(["list", "add", "resume", "toggle", "deprecate", "clear"] as const),
+  action: StringEnum(["list", "add", "resume", "pause", "toggle", "deprecate", "clear"] as const),
   text: Type.Optional(Type.String({ description: "Todo text (for add)" })),
   id: Type.Optional(Type.Number({ description: "Todo ID (for resume, toggle or deprecate)" })),
   ids: Type.Optional(
@@ -34,7 +34,7 @@ const TodoParams = Type.Object({
   ),
   reason: Type.Optional(
     Type.String({
-      description: "Why the todo is no longer relevant (for deprecate)",
+      description: "Reason for pausing continuation or deprecating a todo",
     }),
   ),
 });
@@ -45,6 +45,8 @@ interface TodoRequest {
   todos: Set<Todo>;
   continued: number;
   remainingCredit: Set<Todo>;
+  progress: number;
+  creditedProgress: number;
 }
 
 export default function (pi: ExtensionAPI) {
@@ -55,6 +57,11 @@ export default function (pi: ExtensionAPI) {
   let interactiveInput = false;
   let resumableRequest = false;
   let currentRequest: TodoRequest | undefined;
+  let compacted = false;
+  let paused = false;
+  const newRequest = (): TodoRequest => ({
+    todos: new Set(), continued: 0, remainingCredit: new Set(), progress: 0, creditedProgress: 0,
+  });
 
   const updateStatus = (ctx: ExtensionContext) => {
     const openCount = todos.filter((todo) => todo.status === "open").length;
@@ -85,6 +92,8 @@ export default function (pi: ExtensionAPI) {
     interactiveInput = false;
     resumableRequest = false;
     currentRequest = undefined;
+    compacted = false;
+    paused = false;
 
     for (const entry of ctx.sessionManager.getBranch()) {
       if (entry.type !== "message") continue;
@@ -104,24 +113,58 @@ export default function (pi: ExtensionAPI) {
   pi.on("session_start", async (_event, ctx) => reconstructState(ctx));
   pi.on("session_tree", async (_event, ctx) => reconstructState(ctx));
 
+  pi.on("session_compact", () => { compacted = true; });
   pi.on("input", (event) => {
     interactiveInput = event.source === "interactive" && !event.streamingBehavior;
-    resumableRequest = false;
-    currentRequest = undefined;
+    if (event.source === "interactive" || !compacted) {
+      resumableRequest = false;
+      currentRequest = undefined;
+      compacted = false;
+    }
+    if (event.source === "interactive") paused = false;
   });
   pi.on("before_agent_start", (event, ctx) => {
-    resumableRequest = event.messageType === "user" && ctx.mode === "tui";
-    currentRequest = interactiveInput && resumableRequest
-      ? { todos: new Set(), continued: 0, remainingCredit: new Set() }
-      : undefined;
+    const wake = event.messageType === "custom" &&
+      ["subagent-notify", "subagent_control_notice"].includes(event.message.customType);
+    const retained = !interactiveInput && !paused && (wake || compacted);
+    resumableRequest = !paused && ctx.mode === "tui" && (event.messageType === "user" || retained);
+    if (!retained) currentRequest = interactiveInput && resumableRequest ? newRequest() : undefined;
+    if (retained && event.messageType === "custom" &&
+        event.message.customType === "subagent-notify" && currentRequest) currentRequest.progress++;
     interactiveInput = false;
+    compacted = false;
+    const open = currentRequest && todos.filter((todo) => todo.status === "open" && currentRequest!.todos.has(todo));
+    if (retained && open?.length) return { message: {
+      customType: "todo-scope", display: false,
+      content: "The authorized request is still in progress. Retained todos:\n" +
+        open.map((todo) => `#${todo.id}: ${todo.text}`).join("\n") +
+        "\nReconcile these with live state and continue the next authorized step. A finished slice is not the whole request. " +
+        "Do not adopt unrelated todos, repeat completed work, bypass approval, or poll native-wake background work. " +
+        "For a real blocker or required user decision, call todo pause with the reason before stopping. " +
+        "A background wait is temporary: use its completion notice to continue, not a claim that the user asked to stop.",
+    } };
+  });
+  pi.on("tool_result", (event) => {
+    if (!currentRequest || event.isError) return;
+    const text = event.content.filter((part) => part.type === "text").map((part) => part.text).join("\n");
+    const testCommand = event.toolName === "bash" &&
+      /^(?:node\s+--test(?:\s|$)|(?:npm|pnpm)\s+(?:test(?:\s|$)|run\s+(?:test|check|lint|build)(?:[\w:-]*)(?:\s|$))|(?:pytest|vitest|jest)(?:\s|$)|go\s+(?:test|vet|build)(?:\s|$)|make\s+(?:test|check|lint|build|vet)(?:[\w-]*)(?:\s|$))/.test(String(event.input.command ?? "").trim()) &&
+      !/Command exited with code [1-9]/.test(text);
+    if (event.toolName === "edit" || event.toolName === "write" || testCommand) currentRequest.progress++;
   });
   pi.on("ui_prompt_start", () => {
+    paused = true;
     resumableRequest = false;
     currentRequest = undefined;
   });
 
   pi.on("agent_before_settle", (event) => {
+    if (event.outcome !== "completed") {
+      currentRequest = undefined;
+      resumableRequest = false;
+      paused = true;
+      return;
+    }
     const request = currentRequest;
     if (!continueEnabled || !request || request.continued >= MAX_TODO_CONTINUATIONS ||
         event.outcome !== "completed" || event.continue || event.context.pendingMessages.length) return;
@@ -134,10 +177,11 @@ export default function (pi: ExtensionAPI) {
       request.remainingCredit = new Set(open);
     } else {
       const completed = todos.filter((todo) => todo.status === "done" && request.remainingCredit.has(todo));
-      if (completed.length === 0) return;
+      if (completed.length === 0 && request.progress === request.creditedProgress) return;
       for (const todo of completed) request.remainingCredit.delete(todo);
     }
     request.continued++;
+    request.creditedProgress = request.progress;
     const openIds = open.map((todo) => `#${todo.id}`);
     return {
       continue: true,
@@ -149,8 +193,9 @@ export default function (pi: ExtensionAPI) {
           "If the current request still calls for implementation, take the next concrete, authorized action, such as an edit or test. Do not repeat planning when you already have enough information to act. " +
           "Keep read-only requests read-only. " +
           "Do not resume paused or out-of-scope work, repeat a question already asked, bypass any approval, " +
-          "or poll for background work that will wake this session. If you already reported a real blocker, " +
-          "asked for a decision, or intentionally yielded, stop without repeating the reply. " +
+          "or poll for background work that will wake this session. Yield only while that background work is pending; " +
+          "continue when its completion notice arrives. For a real blocker or required user decision, call todo pause " +
+          "with the reason before stopping. Do not invent a user pause or treat a finished slice as the whole request. " +
           "Close todos only when their outcome is verified.",
       }],
     };
@@ -169,10 +214,13 @@ export default function (pi: ExtensionAPI) {
     name: "todo",
     label: "Todo",
     description:
-      "Manage this session's todo list: list, add (text), resume (id or ids), toggle (id or ids), deprecate (id, optional reason), or clear",
+      "Manage this session's todo list: list, add (text), resume (id or ids), pause (reason), toggle (id or ids), deprecate (id, optional reason), or clear",
     promptGuidelines: [
       "Use the todo tool for session task tracking instead of creating TODO.md or another checklist file, unless the user explicitly asks for a repository file.",
+      "Gather relevant code, tests, constraints, dependencies, and file ownership before writing execution todos. For multi-branch work, use one outcome todo per branch/PR, naming its worktree, dependencies, bounded contributor assignments, and authorized delivery gate. Run independent branch slices in parallel with isolated writers. Keep tests, independent review, CI, and authorized merge as acceptance criteria of that branch todo, not disconnected activity todos. The main agent owns lifecycle sequencing, integration, the merge queue, and final verification; contributors support bounded slices, not whole stages. Never infer merge permission from a todo or force parallelism for dependent work.",
       "When resuming authorized work after a follow-up or compaction, list the todos and use resume with the specific open IDs still in scope. Resume does not reopen tasks or grant approval. Do not resume paused work, real blockers, or background work that will wake this session.",
+      "When CI is pending, delegate a bounded watcher for the branch's exact commit and advance other independent ready work. The watcher reports pass/fail, failure logs, or a bounded timeout through its completion notice; do not poll the watcher or treat pending CI as a user blocker. Keep the watcher within the branch outcome todo. The main agent checks that CI and review apply to the current commit before any authorized merge. If no independent work is ready, yield for the completion notice.",
+      "Use pause with a concrete reason before stopping for a real blocker or user decision. This clears continuation scope, not task status. Do not pause merely to wait for native-wake background work; continue when its result arrives.",
       "Write todos as concrete actions with verifiable outcomes. When implementation is requested and there is enough information, take the next authorized action in the same request instead of returning another plan. Stop for a real blocker, required approval, or an explicit pause.",
     ],
     parameters: TodoParams,
@@ -216,9 +264,21 @@ export default function (pi: ExtensionAPI) {
             successful = false;
             break;
           }
-          currentRequest ??= { todos: new Set(), continued: 0, remainingCredit: new Set() };
+          currentRequest ??= newRequest();
           for (const todo of selected) currentRequest.todos.add(todo!);
           message = `Resumed todos for the current request: ${selected.map((todo) => `#${todo!.id}`).join(", ")}`;
+          break;
+        }
+        case "pause": {
+          if (!params.reason?.trim()) {
+            message = "Error: reason required for pause";
+            successful = false;
+            break;
+          }
+          paused = true;
+          resumableRequest = false;
+          currentRequest = undefined;
+          message = `Paused todo continuation: ${params.reason.trim()}`;
           break;
         }
         case "toggle": {
