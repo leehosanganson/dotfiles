@@ -13,6 +13,7 @@
     "openrouter/gpt-6-luna",
     "chatgpt/gpt-6-luna",
     "chatgpt/gpt-6.1-sol",
+    "chatgpt/gpt-6-astra",
     "unsloth/qwen-3.8"
   ],
   "defaultTools": ["+codemode", "+system_one"],
@@ -51,6 +52,7 @@
         "litellm/openrouter/deepseek-v4-flash",
         "litellm/chatgpt/gpt-6-luna",
         "litellm/chatgpt/gpt-6.1-sol",
+        "litellm/chatgpt/gpt-6-astra",
         "litellm/unsloth/qwen-3.8"
       ]
     },
