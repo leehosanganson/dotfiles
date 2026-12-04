@@ -167,6 +167,58 @@ test("steering and user dialogs suppress continuation for the current run", asyn
   assert.equal(await todo.settle(), undefined);
 });
 
+test("explicit resume tracks selected existing todos without toggling their status", async () => {
+  const todo = createTodoTool();
+  await todo.startRequest();
+  await todo.execute({ action: "add", text: "Finish the current change" });
+  await todo.execute({ action: "add", text: "Unrelated paused work" });
+  await todo.startRequest();
+  const resumed = await todo.execute({ action: "resume", ids: [1] });
+  assert.equal(resumed.isError, false);
+  assert.deepEqual(resumed.details.todos.map((item: any) => item.status), ["open", "open"]);
+  const result = await todo.settle();
+  assert.equal(result?.continue, true);
+  assert.match(result.entries[0].content, /#1/);
+  assert.doesNotMatch(result.entries[0].content, /#2/);
+});
+
+test("compaction-style extension requests can explicitly resume but do not adopt stale tasks automatically", async () => {
+  const todo = createTodoTool();
+  await todo.startRequest();
+  await todo.execute({ action: "add", text: "Verify integrated change" });
+  await todo.startRequest("extension");
+  assert.equal(await todo.settle(), undefined);
+  assert.equal((await todo.execute({ action: "resume", ids: [1] })).isError, false);
+  assert.equal((await todo.settle())?.continue, true);
+  assert.equal(await todo.settle(), undefined);
+});
+
+test("resume rejects invalid selections atomically and never reopens closed tasks", async () => {
+  const todo = createTodoTool();
+  await todo.startRequest();
+  await todo.execute({ action: "add", text: "Open work" });
+  await todo.execute({ action: "add", text: "Verified work" });
+  await todo.execute({ action: "toggle", id: 2 });
+  await todo.startRequest();
+  for (const ids of [[], [1, 99], [1, 2]]) {
+    assert.equal((await todo.execute({ action: "resume", ids })).isError, true);
+    assert.equal(await todo.settle(), undefined);
+  }
+  assert.deepEqual((await todo.execute({ action: "list" })).details.todos.map((item: any) => item.status), ["open", "done"]);
+});
+
+test("resume cannot reset continuation credit or override a user dialog", async () => {
+  const todo = createTodoTool();
+  await todo.startRequest();
+  await todo.execute({ action: "add", text: "Blocked work" });
+  assert.equal((await todo.settle())?.continue, true);
+  await todo.execute({ action: "resume", ids: [1] });
+  assert.equal(await todo.settle(), undefined);
+  await todo.startDialog();
+  assert.equal((await todo.execute({ action: "resume", ids: [1] })).isError, true);
+  assert.equal(await todo.settle(), undefined);
+});
+
 test("toggle changes multiple selected todos and preserves single-id behavior", async () => {
   const todo = createTodoTool();
   await todo.execute({ action: "add", text: "first" });

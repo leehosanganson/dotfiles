@@ -24,12 +24,12 @@ interface TodoDetails {
 }
 
 const TodoParams = Type.Object({
-  action: StringEnum(["list", "add", "toggle", "deprecate", "clear"] as const),
+  action: StringEnum(["list", "add", "resume", "toggle", "deprecate", "clear"] as const),
   text: Type.Optional(Type.String({ description: "Todo text (for add)" })),
-  id: Type.Optional(Type.Number({ description: "Todo ID (for toggle or deprecate)" })),
+  id: Type.Optional(Type.Number({ description: "Todo ID (for resume, toggle or deprecate)" })),
   ids: Type.Optional(
     Type.Array(Type.Number(), {
-      description: "Todo IDs (for toggling multiple todos)",
+      description: "Todo IDs (for resuming or toggling multiple todos)",
     }),
   ),
   reason: Type.Optional(
@@ -53,6 +53,7 @@ export default function (pi: ExtensionAPI) {
   let showAllTodos = false;
   let continueEnabled = true;
   let interactiveInput = false;
+  let resumableRequest = false;
   let currentRequest: TodoRequest | undefined;
 
   const updateStatus = (ctx: ExtensionContext) => {
@@ -82,6 +83,7 @@ export default function (pi: ExtensionAPI) {
     nextId = 1;
     showAllTodos = false;
     interactiveInput = false;
+    resumableRequest = false;
     currentRequest = undefined;
 
     for (const entry of ctx.sessionManager.getBranch()) {
@@ -104,15 +106,20 @@ export default function (pi: ExtensionAPI) {
 
   pi.on("input", (event) => {
     interactiveInput = event.source === "interactive" && !event.streamingBehavior;
+    resumableRequest = false;
     currentRequest = undefined;
   });
   pi.on("before_agent_start", (event, ctx) => {
-    currentRequest = interactiveInput && event.messageType === "user" && ctx.mode === "tui"
+    resumableRequest = event.messageType === "user" && ctx.mode === "tui";
+    currentRequest = interactiveInput && resumableRequest
       ? { todos: new Set(), continued: 0, remainingCredit: new Set() }
       : undefined;
     interactiveInput = false;
   });
-  pi.on("ui_prompt_start", () => { currentRequest = undefined; });
+  pi.on("ui_prompt_start", () => {
+    resumableRequest = false;
+    currentRequest = undefined;
+  });
 
   pi.on("agent_before_settle", (event) => {
     const request = currentRequest;
@@ -162,9 +169,10 @@ export default function (pi: ExtensionAPI) {
     name: "todo",
     label: "Todo",
     description:
-      "Manage this session's todo list: list, add (text), toggle (id or ids), deprecate (id, optional reason), or clear",
+      "Manage this session's todo list: list, add (text), resume (id or ids), toggle (id or ids), deprecate (id, optional reason), or clear",
     promptGuidelines: [
       "Use the todo tool for session task tracking instead of creating TODO.md or another checklist file, unless the user explicitly asks for a repository file.",
+      "When resuming authorized work after a follow-up or compaction, list the todos and use resume with the specific open IDs still in scope. Resume does not reopen tasks or grant approval. Do not resume paused work, real blockers, or background work that will wake this session.",
       "Write todos as concrete actions with verifiable outcomes. When implementation is requested and there is enough information, take the next authorized action in the same request instead of returning another plan. Stop for a real blocker, required approval, or an explicit pause.",
     ],
     parameters: TodoParams,
@@ -198,6 +206,19 @@ export default function (pi: ExtensionAPI) {
           todos.push(todo);
           currentRequest?.todos.add(todo);
           message = `Added todo #${todo.id}: ${todo.text}`;
+          break;
+        }
+        case "resume": {
+          const ids = params.ids ?? (params.id === undefined ? [] : [params.id]);
+          const selected = [...new Set(ids)].map((id) => todos.find((todo) => todo.id === id));
+          if (!resumableRequest || ids.length === 0 || selected.some((todo) => !todo || todo.status !== "open")) {
+            message = "Error: resume requires an active user request and IDs of open todos still authorized by that request";
+            successful = false;
+            break;
+          }
+          currentRequest ??= { todos: new Set(), continued: 0, remainingCredit: new Set() };
+          for (const todo of selected) currentRequest.todos.add(todo!);
+          message = `Resumed todos for the current request: ${selected.map((todo) => `#${todo!.id}`).join(", ")}`;
           break;
         }
         case "toggle": {

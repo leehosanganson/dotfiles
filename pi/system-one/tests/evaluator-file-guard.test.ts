@@ -179,3 +179,24 @@ test("blocks out-of-root reads whenever the child-only guard is loaded", () => {
   const event = { toolName: "read", input: { path: "/etc/passwd" } };
   assert.ok(handler(event, { cwd: "/tmp" }));
 });
+
+
+test("exact owner-approved review files retain sibling and link restrictions", () => {
+  withProject((root, outside) => {
+    const evidence = join(root, "review-password.txt");
+    const secret = join(root, "auth.json");
+    writeFileSync(evidence, "non-secret source diff");
+    writeFileSync(secret, "private");
+    const check = (tool: string, path: string) => guardEvaluatorFileToolCall(tool, { path }, root, undefined, [], [evidence]);
+    assert.equal(check("read", evidence), undefined);
+    assert.ok(check("read", secret));
+    assert.ok(check("ls", evidence));
+    assert.ok(check("write", evidence));
+    rmSync(evidence);
+    symlinkSync(secret, evidence);
+    assert.ok(check("read", evidence));
+    rmSync(evidence);
+    linkSync(secret, evidence);
+    assert.ok(check("read", evidence));
+  });
+});

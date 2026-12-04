@@ -68,11 +68,11 @@ Live runs consume model quota. The temporary repo is not a security sandbox. Gra
 
 ## To-do lists
 
-The session `todo` tool lets the agent add, list, complete, reopen, deprecate, and clear tasks. Deprecated tasks can include a reason and stay in the session history, but they do not count as open work. The minimal Powerline status shows the number of open tasks.
+The session `todo` tool lets the agent add, list, resume, complete, reopen, deprecate, and clear tasks. Deprecated tasks can include a reason and stay in the session history, but they do not count as open work. The minimal Powerline status shows the number of open tasks.
 
 `/todos` switches between the full task list and the open-only list. Completed and deprecated tasks are hidden in the open-only view; the status line itself is display-only and does not have click actions.
 
-When an interactive request ends normally with todos it added or reopened still open, Pi automatically gives the model another turn to take the next authorized step. Up to two more turns are available, each earned by completing a different todo that was open at the first stop. Adding tasks or describing the next step does not earn more turns. Old todos alone do not trigger this check. It is skipped after an interruption, error, or user dialog, and does not override a pause or grant approval. Requests that do not track work with todos are unaffected.
+When an interactive request ends normally with todos it added or reopened still open, Pi automatically gives the model another turn to take the next authorized step. Up to two more turns are available, each earned by completing a different todo that was open at the first stop. Adding tasks or describing the next step does not earn more turns. Old todos alone do not trigger this check. On a follow-up or compaction-generated user request in the interactive UI, the agent can call `resume` with specific open todo IDs that remain authorized and in scope. This includes those tasks in the current request without toggling their status or resetting continuation credit. Closed tasks and invalid selections are rejected together. A user dialog disables resumption for that run. Resume is not approval to restart paused work or poll background jobs. It is skipped after an interruption, error, or user dialog, and does not override a pause or grant approval. Requests that do not track work with todos are unaffected.
 
 This check is on by default. Run `/todo-continue` to check its status, or `/todo-continue off` to disable it for the current session. The separate `/auto-continue` command still controls continuation after context compaction. Run `/reload` to pick up the updated extension in an open Pi session.
 

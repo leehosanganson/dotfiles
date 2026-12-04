@@ -78,6 +78,7 @@ export function guardEvaluatorFileToolCall(
   workingDirectory: string,
   trustedSkillsRoot = join(homedir(), ".pi", "agent", "skills"),
   additionalReadRoots: readonly string[] = [],
+  approvedReadFiles: readonly string[] = [],
 ): string | undefined {
   if (toolName !== "read" && toolName !== "ls") {
     return block("recursive search and non-file tools are disabled");
@@ -100,6 +101,17 @@ export function guardEvaluatorFileToolCall(
     targetPath = resolve(projectRoot, requestedPath);
   } catch {
     return block("the project path cannot be resolved");
+  }
+
+  // Explicit owner-approved source/evidence files may contain credential words.
+  // Exact lexical and real paths must agree; directories and links never qualify.
+  if (toolName === "read" && approvedReadFiles.includes(targetPath)) {
+    try {
+      const actual = realpathSync(targetPath);
+      const info = statSync(actual);
+      if (actual === targetPath && info.isFile() && info.nlink === 1) return;
+    } catch { /* An unavailable approval grants no access. */ }
+    return block("approved file is unavailable or linked");
   }
 
   for (const configuredRoot of additionalReadRoots) {
@@ -177,7 +189,7 @@ export function installEvaluatorFileGuard(pi: {
       context: { cwd: string },
     ) => unknown,
   ) => unknown;
-}, additionalReadRoots: readonly string[] = []): void {
+}, additionalReadRoots: readonly string[] = [], approvedReadFiles: readonly string[] = []): void {
   pi.on("tool_call", (event, context) => {
     const reason = guardEvaluatorFileToolCall(
       event.toolName,
@@ -185,6 +197,7 @@ export function installEvaluatorFileGuard(pi: {
       context.cwd,
       undefined,
       additionalReadRoots,
+      approvedReadFiles,
     );
     return reason ? { block: true, reason } : undefined;
   });
