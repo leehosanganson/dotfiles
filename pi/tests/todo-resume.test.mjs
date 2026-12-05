@@ -11,6 +11,67 @@ const packageRoot = process.env.PI_PACKAGE_DIR ?? resolve(
 );
 const { loadExtensions } = await import(pathToFileURL(resolve(packageRoot, "dist/core/extensions/loader.js")));
 
+test("answered task selection restores resume without a repeated user message", async () => {
+  const { extensions, errors } = await loadExtensions([
+    fileURLToPath(new URL("../.pi/agent/extensions/todo.ts", import.meta.url)),
+  ], process.cwd());
+  assert.deepEqual(errors, []);
+  const tool = extensions[0].tools.get("todo").definition;
+  const ctx = { mode: "tui", ui: { setStatus() {} } };
+  const emit = async (name, event = {}) => {
+    let result;
+    for (const handler of extensions[0].handlers.get(name) ?? []) {
+      result = await handler({ type: name, ...event }, ctx) ?? result;
+    }
+    return result;
+  };
+  const execute = (params) => tool.execute("todo", params, undefined, undefined, ctx);
+  const start = async () => {
+    await emit("input", { source: "interactive" });
+    await emit("before_agent_start", { messageType: "user" });
+  };
+  const settle = () => emit("agent_before_settle", {
+    outcome: "completed", continue: false,
+    context: { pendingMessages: [], contextMessages: [{ role: "assistant", stopReason: "stop" }] },
+  });
+  const question = async (id) => {
+    await emit("tool_call", { toolName: "ask_user_question", toolCallId: id, input: {} });
+    await emit("ui_prompt_start");
+    await emit("ui_prompt_end");
+  };
+  const answer = (id, details = { cancelled: false, answers: [{ answer: "Resume beta" }] }, isError = false) =>
+    emit("tool_result", { toolName: "ask_user_question", toolCallId: id, input: {}, details, isError, content: [] });
+
+  await start();
+  await execute({ action: "add", text: "Three-service beta" });
+  await start();
+  await question("answer");
+  assert.equal((await execute({ action: "resume", id: 1 })).isError, true);
+  await answer("answer");
+  assert.equal((await execute({ action: "resume", id: 1 })).isError, false);
+  assert.equal((await settle())?.continue, true);
+  await question("budget");
+  await answer("budget");
+  assert.equal(await settle(), undefined, "answer must not reset continuation credit");
+
+  for (const boundary of ["cancelled", "empty", "error", "wrong-id", "pause", "aborted", "new-request"]) {
+    await start();
+    await question(boundary);
+    if (boundary === "pause") await execute({ action: "pause", reason: "Approval required" });
+    if (boundary === "aborted") await emit("agent_before_settle", { outcome: "aborted" });
+    if (boundary === "new-request") await start();
+    await answer(boundary === "wrong-id" ? "unmatched" : boundary,
+      boundary === "cancelled" ? { cancelled: true, answers: [] } :
+      boundary === "empty" ? { cancelled: false, answers: [] } : undefined,
+      boundary === "error");
+    if (boundary === "new-request") {
+      assert.equal(await settle(), undefined, "old answer must not attach old scope");
+    } else {
+      assert.equal((await execute({ action: "resume", id: 1 })).isError, true, boundary);
+    }
+  }
+});
+
 test("Pi loader exposes resume and reattaches open work after a compaction-style request", async () => {
   const { extensions, errors } = await loadExtensions([
     fileURLToPath(new URL("../.pi/agent/extensions/todo.ts", import.meta.url)),

@@ -59,6 +59,7 @@ export default function (pi: ExtensionAPI) {
   let currentRequest: TodoRequest | undefined;
   let compacted = false;
   let paused = false;
+  let questionRequest: { toolCallId: string; request: TodoRequest | undefined } | undefined;
   const newRequest = (): TodoRequest => ({
     todos: new Set(), continued: 0, remainingCredit: new Set(), progress: 0, creditedProgress: 0,
   });
@@ -94,6 +95,7 @@ export default function (pi: ExtensionAPI) {
     currentRequest = undefined;
     compacted = false;
     paused = false;
+    questionRequest = undefined;
 
     for (const entry of ctx.sessionManager.getBranch()) {
       if (entry.type !== "message") continue;
@@ -115,6 +117,7 @@ export default function (pi: ExtensionAPI) {
 
   pi.on("session_compact", () => { compacted = true; });
   pi.on("input", (event) => {
+    questionRequest = undefined;
     interactiveInput = event.source === "interactive" && !event.streamingBehavior;
     if (event.source === "interactive" || !compacted) {
       resumableRequest = false;
@@ -124,6 +127,7 @@ export default function (pi: ExtensionAPI) {
     if (event.source === "interactive") paused = false;
   });
   pi.on("before_agent_start", (event, ctx) => {
+    questionRequest = undefined;
     const wake = event.messageType === "custom" &&
       ["subagent-notify", "subagent_control_notice"].includes(event.message.customType);
     const retained = !interactiveInput && !paused && (wake || compacted);
@@ -144,7 +148,23 @@ export default function (pi: ExtensionAPI) {
         "A background wait is temporary: use its completion notice to continue, not a claim that the user asked to stop.",
     } };
   });
+  pi.on("tool_call", (event) => {
+    if (event.toolName === "ask_user_question" && resumableRequest && !paused) {
+      questionRequest = { toolCallId: event.toolCallId, request: currentRequest };
+    }
+  });
   pi.on("tool_result", (event) => {
+    if (event.toolName === "ask_user_question" && questionRequest?.toolCallId === event.toolCallId) {
+      const saved = questionRequest;
+      questionRequest = undefined;
+      const details = event.details as { cancelled?: boolean; answers?: unknown[] } | undefined;
+      // Prompt-end has no outcome; restore only from this tool's explicit answer receipt.
+      if (!event.isError && details?.cancelled === false && Array.isArray(details.answers) && details.answers.length > 0) {
+        paused = false;
+        resumableRequest = true;
+        currentRequest = saved.request;
+      }
+    }
     if (!currentRequest || event.isError) return;
     const text = event.content.filter((part) => part.type === "text").map((part) => part.text).join("\n");
     const testCommand = event.toolName === "bash" &&
@@ -163,6 +183,7 @@ export default function (pi: ExtensionAPI) {
       currentRequest = undefined;
       resumableRequest = false;
       paused = true;
+      questionRequest = undefined;
       return;
     }
     const request = currentRequest;
@@ -275,6 +296,7 @@ export default function (pi: ExtensionAPI) {
             successful = false;
             break;
           }
+          questionRequest = undefined;
           paused = true;
           resumableRequest = false;
           currentRequest = undefined;

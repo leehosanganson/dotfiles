@@ -74,6 +74,14 @@ Repeat the same case with `--force-skill` to separate skill discovery from follo
 
 Live runs consume model quota. The temporary repo is not a security sandbox. Grade only your own trusted fixture runs because grading executes their code. The launcher prints the retained run directory and the command to grade it again. Keep `parent.jsonl` and its `parent/` child-session directory together when retaining a run; the grader reads matching child traces from that tree, even after temporary async artifacts are removed. Older traces inside the recorded async directory are also supported. Missing or unreadable child traces do not count as evidence. Run the offline grader tests with `node --test pi/tests/autopilot-harness.test.mjs`.
 
+## Workflow recovery
+
+Autopilot still blocks edits and delivery until required guidance and a successful non-evaluator contributor launch are recorded. Successful contributor launches count within the current request even if they precede Autopilot activation; a new user request clears that evidence.
+
+If the model stops after a missing-guidance block, the guard requests one recovery turn per missing skill in that request. The model must load the guidance, reconcile existing stage evidence, and retry the next authorized action. Reading a skill does not complete a stage or unlock other gates. Repeated blocks for the same missing skill cannot create a recovery loop. A successful retry clears the pending recovery. Errors, user dialogs, an explicit todo pause, and a new user request cancel it. Contributor-only blocks and actual failed launches do not receive this guidance-recovery turn. This is a bounded safety net, not a guarantee of uninterrupted work or permission to bypass review or approval. Run `/reload` in an existing session to load the updated guard.
+
+Run the loader-level regression checks with `node --test pi/tests/autopilot-recovery.test.mjs`.
+
 ## To-do lists
 
 The session `todo` tool lets the agent add, list, resume, complete, reopen, deprecate, and clear tasks. Deprecated tasks can include a reason and stay in the session history, but they do not count as open work. The minimal Powerline status shows the number of open tasks.
@@ -88,7 +96,7 @@ When an interactive request ends normally with selected, authorized todos still 
 
 The selected scope and reminder budget survive compaction-generated continuation and custom `subagent-notify` or `subagent_control_notice` wake-ups. A retained-scope message lists only those open tasks so stale summary text does not replace the task list. Unrelated requests do not inherit old tasks. On a follow-up user request in the interactive UI, the agent can call `resume` with specific open IDs still authorized and in scope, without toggling task status or resetting credit. Invalid selections and closed tasks are rejected together. Restoring a session does not automatically resume old work.
 
-For a real blocker or required user decision, the agent calls `todo` with `action: "pause"` and a concrete `reason`. This clears continuation scope without closing tasks; resumption requires a new interactive request. Interruptions, errors, and user dialogs also clear scope. A native-wake background wait is temporary, not a pause: the completion notice retains authorized scope so the agent can continue. None of these mechanisms grants approval or authorizes polling. Requests that do not track work with todos are unaffected.
+For a real blocker or required user decision, the agent calls `todo` with `action: "pause"` and a concrete `reason`. This clears continuation scope without closing tasks; resumption requires a new interactive request. Interruptions, errors, and user dialogs also clear scope. A successfully answered `ask_user_question` restores the same active request and its existing reminder budget, so selecting a task lets the agent resume its specific open IDs without asking for a repeated direct message. Restoration requires a matching tool-call result with explicit non-cancelled answers; closing a dialog alone, cancellation, errors, a new request, or an explicit pause do not restore it. The answer does not automatically select todos or grant approval for other actions. A native-wake background wait is temporary, not a pause: the completion notice retains authorized scope so the agent can continue. None of these mechanisms grants approval or authorizes polling. Requests that do not track work with todos are unaffected.
 
 This check is on by default. Run `/todo-continue` to check its status, or `/todo-continue off` to disable it for the current session. The separate `/auto-continue` command still controls continuation after context compaction. Run `/reload` to pick up the updated extension in an open Pi session.
 
