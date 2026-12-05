@@ -14,14 +14,13 @@ description: >-
 Autopilot is the task router for substantive work. `references/playbooks/` holds
 task workflows, and the `stage-*` skills hold lifecycle procedures. Task-specific
 skills and the `principle-*` skills hold the canonical procedures; invoke them
-rather than restating them. Invoking autopilot for a bounded engineering task
-means the user wants that task carried through its applicable stages to a
-reviewable PR-ready result. It authorizes scoped local commits and, when PR
-creation is the requested or agreed delivery, pushing the task branch and
-creating that PR without asking again. Use `/stage-deploy` to follow through
-on every new or resumed Autopilot PR to its requested outcome or a concrete
-blocker. This does not itself authorize merging, deployment, unrelated changes,
-weakening or bypassing checks, or destructive actions.
+rather than restating them. Use `/stage-deploy` to follow through on authorized delivery to its requested outcome or a concrete blocker.
+
+## Authorization
+
+An explicit user invocation of Autopilot for bounded implementation authorizes task-scoped commits, branch push, and pull request creation after verification, unless the user sets a narrower delivery boundary. It does not authorize merging, deployment, unrelated changes, weakening checks, or destructive actions. Follow the sustained playbook for explicitly authorized self-improvement and other sustained runs.
+
+Automatic routing, reading this skill, or a runtime activating its workflow checks does not grant delivery permission. For an ordinary implementation request without an explicit Autopilot invocation or separate publication request, stop at verified local changes. Planning and review requests remain read-only. Runtime adapters support this policy; they do not expand its authorization or make optional delegation mandatory.
 
 ## When
 

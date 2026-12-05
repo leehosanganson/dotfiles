@@ -12,7 +12,7 @@ Use for authorized delivery work. This is the per-PR follow-through for both new
 
 ## Strict
 
-The main agent owns delivery and its coordination. Autopilot implementation authorizes scoped commits, task-branch pushes, PR creation, and safe follow-up within that task; preserve unrelated work. That authorization alone does not cover merging, deployment, force-pushing, or unrelated changes. Never weaken or bypass required checks or reviews.
+The main agent owns delivery and its coordination. Resolve permission using the [Autopilot authorization policy](../autopilot/SKILL.md#authorization) and the user's current task scope; loading this skill grants no additional permission. Preserve unrelated work. Publication authorization alone does not cover merging, deployment, force-pushing, or unrelated changes. Never weaken or bypass required checks or reviews.
 
 ## Steps
 

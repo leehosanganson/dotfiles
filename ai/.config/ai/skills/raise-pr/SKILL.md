@@ -22,4 +22,4 @@ Use this skill only for the final PR-creation step after implementation is compl
 
 ## Safety
 
-Creating a PR publishes branch contents. Before committing, pushing, or opening it, verify that the branch contains only changes intended for this task's PR. Autopilot invocation authorizes this scoped publication; it does not authorize unrelated changes or resolve ambiguous repository state. Do not merge.
+Creating a PR publishes branch contents. Before committing, pushing, or opening it, verify that the branch contains only changes intended for this task's PR. Apply the [Autopilot authorization policy](../autopilot/SKILL.md#authorization): explicit user invocation for implementation can authorize scoped publication, but automatic routing or loading this skill cannot. Publication permission does not cover unrelated changes or resolve ambiguous repository state. Do not merge.

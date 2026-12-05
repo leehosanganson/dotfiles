@@ -17,8 +17,10 @@ const sharedAgentDirectory = resolve(
   agentDirectory,
   "../../../ai/.config/ai/agents",
 );
-const evaluatorGuardExtension =
+const explorerGuardExtension =
   "~/dotfiles/pi/system-one/src/evaluator-file-guard.ts";
+const evaluatorGuardExtension =
+  "~/dotfiles/pi/system-one/src/evaluator-access.ts";
 
 test("Pi user agent discovery includes worker, explorer, and evaluator", () => {
   const settings = JSON.parse(
@@ -31,7 +33,7 @@ test("Pi user agent discovery includes worker, explorer, and evaluator", () => {
   assert.deepEqual(overrides.explorer?.tools, ["read", "ls"]);
   assert.deepEqual(overrides.evaluator?.tools, ["read", "ls"]);
   assert.deepEqual(overrides.explorer?.subagentOnlyExtensions, [
-    evaluatorGuardExtension,
+    explorerGuardExtension,
   ]);
   assert.deepEqual(overrides.evaluator?.subagentOnlyExtensions, [
     evaluatorGuardExtension,
@@ -58,7 +60,7 @@ test("Pi user agent discovery includes worker, explorer, and evaluator", () => {
     const evaluator = agents.find((agent) => agent.name === "evaluator");
     assert.deepEqual(explorer?.tools, ["read", "ls"]);
     assert.deepEqual(explorer?.subagentOnlyExtensions, [
-      evaluatorGuardExtension,
+      explorerGuardExtension,
     ]);
     assert.deepEqual(evaluator?.tools, ["read", "ls"]);
     assert.deepEqual(evaluator?.subagentOnlyExtensions, [

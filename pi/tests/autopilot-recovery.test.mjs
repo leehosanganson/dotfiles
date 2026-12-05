@@ -29,7 +29,7 @@ async function harness() {
   });
   return {
     emit, result,
-    start: (prompt = "Continue the task") => emit("before_agent_start", { messageType: "user", prompt }),
+    start: (prompt = "/skill:autopilot Continue the task") => emit("before_agent_start", { messageType: "user", prompt }),
     read: (skill) => result("read", { path: `/skills/${skill}/SKILL.md` }),
     call: (toolName, input = {}) => emit("tool_call", { toolName, input }),
     settle: (overrides = {}) => emit("agent_before_settle", {
@@ -43,18 +43,14 @@ async function harness() {
   };
 }
 
-test("pre-activation contributor counts only in its current request", async () => {
+test("stage evidence stays scoped to the current request", async () => {
   const h = await harness();
   await h.start();
   await h.read("stage-plan");
   await h.read("stage-build");
-  await h.launch();
-  assert.match((await h.call("write"))?.reason ?? "", /autopilot/);
-  await h.read("autopilot");
   assert.equal(await h.call("write"), undefined);
-  await h.start("Unrelated task");
-  for (const skill of ["autopilot", "stage-plan", "stage-build"]) await h.read(skill);
-  assert.match((await h.call("write"))?.reason ?? "", /contributor/);
+  await h.start("/skill:autopilot Unrelated task");
+  assert.match((await h.call("write"))?.reason ?? "", /stage-plan/);
 });
 
 test("missing guidance gets one recovery turn even after the skill read", async () => {
@@ -79,7 +75,7 @@ test("the actual blocked-tool error preserves recovery until the retry", async (
     toolName: "write", input, isError: true,
     content: [{ type: "text", text: blocked.reason }],
   });
-  await h.read("autopilot");
+  await h.read("stage-plan");
   assert.equal((await h.settle())?.continue, true);
   await h.emit("before_agent_start", {
     messageType: "custom", message: { customType: "autopilot-recovery" },
@@ -136,11 +132,10 @@ test("queued messages and other continuations take precedence", async () => {
   assert.equal((await h.settle())?.continue, true);
 });
 
-test("contributor-only blocks do not trigger guidance recovery", async () => {
+test("a failed contributor does not manufacture a guidance recovery", async () => {
   const h = await harness();
   await h.start();
-  for (const skill of ["autopilot", "stage-plan", "stage-build"]) await h.read(skill);
+  for (const skill of ["stage-plan", "stage-build"]) await h.read(skill);
   await h.launch(true);
-  assert.match((await h.call("write"))?.reason ?? "", /contributor/);
   assert.equal(await h.settle(), undefined);
 });
