@@ -123,6 +123,18 @@
           "~/dotfiles/pi/system-one/src/evaluator-access.ts"
         ]
       },
+      "visual-reviewer": {
+        "model": "litellm/chatgpt/gpt-6.1-sol",
+        "thinking": "medium",
+        "tools": ["read"],
+        "systemPromptMode": "replace",
+        "inheritProjectContext": false,
+        "inheritSkills": false,
+        "acceptanceRole": "read-only",
+        "subagentOnlyExtensions": [
+          "~/dotfiles/pi/system-one/src/evaluator-access.ts"
+        ]
+      },
       "coder": {
         "disabled": true
       },

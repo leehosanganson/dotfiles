@@ -60,7 +60,7 @@
             "xhigh": null,
             "max": null
           },
-          "input": ["text"],
+          "input": ["text", "image"],
           "contextWindow": 200000,
           "maxTokens": 16384
         },
