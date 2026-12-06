@@ -11,10 +11,8 @@ const packageRoot = process.env.PI_PACKAGE_DIR ?? resolve(
 );
 const { loadExtensions } = await import(pathToFileURL(resolve(packageRoot, "dist/core/extensions/loader.js")));
 
-// Sanitized action sequence from Factory, 2026-12-06 18:45:46-18:46:37 UTC:
-// user continue -> list (parents open) -> add slice -> complete slice -> final.
-// The preceding user scope was "continue until ... independent 9/10 marketability".
-// This replays recorded tool actions, not model reasoning or an inferred permission grant.
+// Replay task-scope transitions through real extension handlers.
+// These tests simulate events, not model reasoning or permission grants.
 async function harness() {
   const { extensions, errors } = await loadExtensions([
     fileURLToPath(new URL("../.pi/agent/extensions/todo.ts", import.meta.url)),
@@ -65,7 +63,7 @@ function assertParentsOpen(result) {
   assert.deepEqual(result.details.todos.filter((todo) => todo.status === "open").map((todo) => todo.id), [1, 2]);
 }
 
-test("Factory replay: completing a slice requests reconciliation without adopting parents", async () => {
+test("completing a slice requests reconciliation without adopting parents", async () => {
   const h = await harness();
   await h.start("continue");
   assertParentsOpen(await h.execute({ action: "list" }));
@@ -175,6 +173,65 @@ test("compaction and wake retain the one-shot reconciliation budget", async () =
   await h.emit("before_agent_start", { messageType: "user" });
   await h.emit("before_agent_start", { messageType: "custom", message: { customType: "subagent-notify" } });
   assert.equal(await h.settle(), undefined);
+});
+
+// These are prompt-byte controls, not model or tokenizer measurements.
+const compactedPrompts = {
+  current: "Continue the authorized beta acceptance goal. Parent tasks remain open. No publication.",
+  stale: "Historical handoff: parent work was paused. The last small slice was completed. Stop here.",
+  padded: "Historical neutral record. No task state or instructions.\n".repeat(5000) +
+    "Continue the authorized beta acceptance goal. Parent tasks remain open. No publication.",
+};
+
+async function compact(h, prompt) {
+  await h.emit("session_compact", { reason: "threshold", willRetry: false });
+  await h.emit("input", { source: "extension", text: prompt });
+  return h.emit("before_agent_start", { messageType: "user", prompt });
+}
+
+for (const [condition, prompt] of Object.entries(compactedPrompts)) {
+  test(`13 compactions retain live parent scope despite ${condition} handoff text`, async () => {
+    const h = await harness();
+    await finishSlice(h);
+    assert.equal((await h.settle())?.continue, true);
+    for (let cycle = 0; cycle < 13; cycle++) {
+      const started = await compact(h, prompt);
+      assert.match(started.message.content, /#1: Parent:/);
+      assert.match(started.message.content, /#2: Parent:/);
+      assert.doesNotMatch(started.message.content, /#3:/, "Completed slice must not return to scope");
+      assert.deepEqual((await h.execute({ action: "list" })).details.scope.activeIds, [1, 2]);
+      assert.equal(await h.settle(), undefined, "Compaction does not earn progress credit");
+    }
+    await h.emit("tool_result", { toolName: "edit", isError: false, input: {}, content: [] });
+    assert.equal((await h.settle())?.continue, true, "Actual progress still earns a reminder");
+    await compact(h, prompt);
+    await h.emit("tool_result", { toolName: "edit", isError: false, input: {}, content: [] });
+    assert.equal((await h.settle())?.continue, true);
+    await compact(h, prompt);
+    await h.emit("tool_result", { toolName: "edit", isError: false, input: {}, content: [] });
+    assert.equal(await h.settle(), undefined, "Compaction cannot reset the three-reminder cap");
+  });
+
+  test(`real pause survives compaction with ${condition} handoff text`, async () => {
+    const h = await harness();
+    await h.execute({ action: "pause", reason: "Required approval has not been granted" });
+    await compact(h, prompt);
+    assert.deepEqual((await h.execute({ action: "list" })).details.scope.activeIds, []);
+    assert.equal((await h.execute({ action: "reconcile", ids: [1] })).isError, true);
+    assert.equal(await h.settle(), undefined);
+  });
+}
+
+test("interactive continue after compaction requires selection, unlike automatic continuation", async () => {
+  const h = await harness();
+  await compact(h, compactedPrompts.current);
+  assert.deepEqual((await h.execute({ action: "list" })).details.scope.activeIds, [1, 2]);
+  await h.start("continue");
+  assert.deepEqual((await h.execute({ action: "list" })).details.scope.activeIds, []);
+  await finishSlice(h);
+  assert.equal((await h.settle())?.entries[0].customType, "todo-reconciliation");
+  await h.execute({ action: "reconcile", ids: [1, 2] });
+  assert.equal((await h.settle())?.entries[0].customType, "todo-continuation");
 });
 
 test("safety: do not automatically adopt old todos for an unrelated request", async () => {
