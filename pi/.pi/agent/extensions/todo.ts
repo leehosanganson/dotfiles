@@ -21,10 +21,11 @@ interface LegacyTodo {
 interface TodoDetails {
   todos: Array<Todo | LegacyTodo>;
   nextId: number;
+  scope?: { activeIds: number[]; unselectedIds: number[]; reconciled: boolean };
 }
 
 const TodoParams = Type.Object({
-  action: StringEnum(["list", "add", "resume", "pause", "toggle", "deprecate", "clear"] as const),
+  action: StringEnum(["list", "add", "resume", "reconcile", "pause", "toggle", "deprecate", "clear"] as const),
   text: Type.Optional(Type.String({ description: "Todo text (for add)" })),
   id: Type.Optional(Type.Number({ description: "Todo ID (for resume, toggle or deprecate)" })),
   ids: Type.Optional(
@@ -47,6 +48,9 @@ interface TodoRequest {
   remainingCredit: Set<Todo>;
   progress: number;
   creditedProgress: number;
+  candidates: Set<Todo>;
+  reconciled: boolean;
+  reconciliationSent: boolean;
 }
 
 export default function (pi: ExtensionAPI) {
@@ -62,6 +66,8 @@ export default function (pi: ExtensionAPI) {
   let questionRequest: { toolCallId: string; request: TodoRequest | undefined } | undefined;
   const newRequest = (): TodoRequest => ({
     todos: new Set(), continued: 0, remainingCredit: new Set(), progress: 0, creditedProgress: 0,
+    candidates: new Set(todos.filter((todo) => todo.status === "open")),
+    reconciled: false, reconciliationSent: false,
   });
 
   const updateStatus = (ctx: ExtensionContext) => {
@@ -187,11 +193,25 @@ export default function (pi: ExtensionAPI) {
       return;
     }
     const request = currentRequest;
-    if (!continueEnabled || !request || request.continued >= MAX_TODO_CONTINUATIONS ||
+    if (!continueEnabled || !request || request.continued + Number(request.reconciliationSent) >= MAX_TODO_CONTINUATIONS ||
         event.outcome !== "completed" || event.continue || event.context.pendingMessages.length) return;
     const lastMessage = event.context.contextMessages.at(-1);
     if (lastMessage?.role !== "assistant" || lastMessage.stopReason !== "stop") return;
     const open = todos.filter((todo) => todo.status === "open" && request.todos.has(todo));
+    const unselected = todos.filter((todo) => todo.status === "open" &&
+      request.candidates.has(todo) && !request.todos.has(todo));
+    if (!request.reconciled && !request.reconciliationSent && request.todos.size > 0 && unselected.length > 0) {
+      request.reconciliationSent = true;
+      return { continue: true, entries: [{
+        type: "custom_message", customType: "todo-reconciliation", display: false,
+        content: `Scope check: older open todos ${unselected.map((todo) => `#${todo.id}`).join(", ")} are not selected for this request. ` +
+          "They are historical context, not permission to execute. Reconcile against the current user request: " +
+          "use todo reconcile with the still-authorized old IDs, or ids: [] and a reason if none apply. " +
+          "Selection is additive and does not close tasks. Do not restart blocked or unrelated work, broaden a read-only request, " +
+          "bypass approval, or poll native-wake work. For a real blocker use todo pause with a reason. " +
+          "A completed slice is not necessarily the whole requested outcome.",
+      }] };
+    }
     if (open.length === 0) return;
 
     if (request.continued === 0) {
@@ -235,11 +255,12 @@ export default function (pi: ExtensionAPI) {
     name: "todo",
     label: "Todo",
     description:
-      "Manage this session's todo list: list, add (text), resume (id or ids), pause (reason), toggle (id or ids), deprecate (id, optional reason), or clear",
+      "Manage this session's todo list: list, add (text), resume (id or ids), reconcile (ids, reason required when empty), pause (reason), toggle (id or ids), deprecate (id, optional reason), or clear",
     promptGuidelines: [
       "Use the todo tool for session task tracking instead of creating TODO.md or another checklist file, unless the user explicitly asks for a repository file.",
       "Gather relevant code, tests, constraints, dependencies, and file ownership before writing execution todos. For multi-branch work, use one outcome todo per branch/PR, naming its worktree, dependencies, bounded contributor assignments, and authorized delivery gate. Run independent branch slices in parallel with isolated writers. Keep tests, independent review, CI, and authorized merge as acceptance criteria of that branch todo, not disconnected activity todos. The main agent owns lifecycle sequencing, integration, the merge queue, and final verification; contributors support bounded slices, not whole stages. Never infer merge permission from a todo or force parallelism for dependent work.",
       "When resuming authorized work after a follow-up or compaction, list the todos and use resume with the specific open IDs still in scope. Resume does not reopen tasks or grant approval. Do not resume paused work, real blockers, or background work that will wake this session.",
+      "Todo results distinguish active IDs from unselected open IDs. When starting tracked work with old tasks present, reconcile the old scope: select still-authorized IDs, or use reconcile with ids: [] and a reason that none apply. Reconciliation is additive; it does not approve work or reset reminder credit.",
       "When CI is pending, delegate a bounded watcher for the branch's exact commit and advance other independent ready work. The watcher reports pass/fail, failure logs, or a bounded timeout through its completion notice; do not poll the watcher or treat pending CI as a user blocker. Keep the watcher within the branch outcome todo. The main agent checks that CI and review apply to the current commit before any authorized merge. If no independent work is ready, yield for the completion notice.",
       "Use pause with a concrete reason before stopping for a real blocker or user decision. This clears continuation scope, not task status. Do not pause merely to wait for native-wake background work; continue when its result arrives.",
       "Write todos as concrete actions with verifiable outcomes. When implementation is requested and there is enough information, take the next authorized action in the same request instead of returning another plan. Stop for a real blocker, required approval, or an explicit pause.",
@@ -288,6 +309,22 @@ export default function (pi: ExtensionAPI) {
           currentRequest ??= newRequest();
           for (const todo of selected) currentRequest.todos.add(todo!);
           message = `Resumed todos for the current request: ${selected.map((todo) => `#${todo!.id}`).join(", ")}`;
+          break;
+        }
+        case "reconcile": {
+          const ids = params.ids;
+          const selected = [...new Set(ids ?? [])].map((id) => todos.find((todo) => todo.id === id));
+          if (!resumableRequest || !ids || selected.some((todo) => !todo || todo.status !== "open") ||
+              (ids.length === 0 && !params.reason?.trim())) {
+            message = "Error: reconcile requires an active user request, open IDs, and a reason when ids is empty";
+            successful = false;
+            break;
+          }
+          currentRequest ??= newRequest();
+          for (const todo of selected) currentRequest.todos.add(todo!);
+          currentRequest.reconciled = true;
+          message = ids.length ? `Reconciled authorized scope: ${selected.map((todo) => `#${todo!.id}`).join(", ")}` :
+            `No older tasks selected: ${params.reason!.trim()}`;
           break;
         }
         case "pause": {
@@ -355,12 +392,19 @@ export default function (pi: ExtensionAPI) {
         }
       }
 
-      if (successful) updateStatus(ctx);
+      const activeIds = todos.filter((todo) => todo.status === "open" && currentRequest?.todos.has(todo)).map((todo) => todo.id);
+      const unselectedIds = todos.filter((todo) => todo.status === "open" && !currentRequest?.todos.has(todo)).map((todo) => todo.id);
+      if (successful) {
+        updateStatus(ctx);
+        message += `\nActive in this request: ${activeIds.map((id) => `#${id}`).join(", ") || "none"}` +
+          `\nOther open tasks, not selected: ${unselectedIds.map((id) => `#${id}`).join(", ") || "none"}`;
+      }
       return {
         content: [{ type: "text", text: message }],
         details: {
           todos: todos.map((todo) => ({ ...todo })),
           nextId,
+          scope: { activeIds, unselectedIds, reconciled: currentRequest?.reconciled ?? false },
         } satisfies TodoDetails,
         isError: !successful,
       };
