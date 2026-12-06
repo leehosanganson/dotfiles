@@ -90,13 +90,17 @@ Run the loader-level regression checks with `node --test pi/tests/autopilot-reco
 
 ## To-do lists
 
-The session `todo` tool lets the agent add, list, resume, complete, reopen, deprecate, and clear tasks. Deprecated tasks can include a reason and stay in the session history, but they do not count as open work. The minimal Powerline status shows the number of open tasks.
+The session `todo` tool lets the agent add, list, resume, reconcile, complete, reopen, deprecate, and clear tasks. Deprecated tasks can include a reason and stay in the session history, but they do not count as open work. The minimal Powerline status shows the number of open tasks.
 
 `/todos` switches between the full task list and the open-only list. Completed and deprecated tasks are hidden in the open-only view; the status line itself is display-only and does not have click actions.
 
 Before writing execution todos, the agent gathers relevant code, tests, constraints, dependencies, and file ownership. For multi-branch work, each branch or PR gets one outcome todo naming its worktree, dependencies, bounded contributor assignments, and authorized delivery gate. Independent branch slices run in parallel with isolated writers. Tests, independent review, CI, and authorized merge are acceptance criteria of that branch todo, not disconnected activity todos. The main agent owns lifecycle sequencing, integration, the merge queue, and final verification; contributors support bounded slices rather than whole stages. Dependent branches stay ordered, and a todo never grants merge permission.
 
 When continuous integration (CI) is pending, the agent delegates a bounded watcher for the branch's exact commit and advances other independent ready work. The watcher returns pass/fail, failure logs, or a bounded timeout through its completion notice. The main agent does not poll the watcher or treat pending CI as a user blocker. The watcher belongs to the branch outcome todo. Before any authorized merge, the main agent confirms that CI and review apply to the current commit. If no independent work is ready, it yields for the completion notice.
+
+Todo results show active IDs separately from other open, unselected IDs. The agent can use `reconcile` with specific open `ids` to add still-authorized old tasks to the current scope, or `ids: []` with a `reason` when none apply. Reconciliation does not remove already selected tasks, change task status, or grant approval. Scope metadata is advisory on session restoration; it never automatically resumes work.
+
+If a request attaches work while older open tasks remain unselected, Pi can send one scope-reconciliation reminder before settling. Merely listing tasks does not trigger it. Explicit reconciliation suppresses the scope reminder; selecting all old tasks with `resume` also leaves nothing to reconcile. The reminder does not attach old tasks and shares the existing three-reminder budget. Pauses, cancellation, dialogs, pending messages, and `/todo-continue off` retain their stopping behavior.
 
 When an interactive request ends normally with selected, authorized todos still open, Pi gives the model another turn to take the next authorized step. There are at most three reminders per request. After the first reminder, completing a tracked todo, a successful edit/write or test/check command, or a subagent completion notice can earn another reminder. Adding tasks, reading files, or describing the next step does not count. This progress credit is not proof of correctness or completion.
 
