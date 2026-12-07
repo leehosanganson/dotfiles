@@ -9,4 +9,6 @@
 5. Run the relevant correctness tests. Invoke `/principle-prove-it-works` to confirm the end-to-end workload improved, not only the isolated measurement.
 6. Report controls, repeats, uncertainty, and limitations. Invoke `/principle-explain-the-number` before stating any numerical conclusion. Retain only changes the evidence supports.
 
+For sustained iteration toward a numeric target, use `Playbook: hillclimb`.
+
 **Boundary:** Do not claim a speedup from intuition or incomparable measurements. Avoid speculative optimization and retain only changes supported by evidence.

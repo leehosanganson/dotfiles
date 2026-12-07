@@ -22,6 +22,13 @@ The main agent owns the stage and its coordination. Load and follow the relevant
 4. Invoke `/code-review` on every non-trivial change. Also invoke `/interrogate` for high-risk changes touching authentication, data, concurrency, or external contracts. Skip `/code-review` only for documentation-only or configuration-only changes. Do not invoke `/swarm` during stage work; perform optional independent checks sequentially and report any limitation. This does not replace or prohibit Autopilot's required separate, read-only `evaluator` review after tests and before publication or completion. Supply the complete task diff, acceptance criteria, and actual verification evidence; require relevant file reads and an explicit final `success`, `failed`, or `incomplete` verdict. If the required evaluator is unavailable, report a blocker; the main agent cannot substitute its own review. Do not repeat a review prompt without a distinct question, except for required re-review after fixes.
 5. Report actual commands, outcomes, and unavailable or inconclusive checks. Resolve actionable failures in Build, then proceed to Deploy only when acceptance evidence is adequate.
 
+### Verdict rules
+
+- **Checks are pass/fail.** Each acceptance criterion maps to a command and its pass condition, a named scenario on the real surface, or an explicit reason it can only be judged by inspection (for example, visual output, which then needs `visual-reviewer` or user review). Verdicts are `VERIFIED`, `NOT VERIFIED`, or `INCONCLUSIVE`; inconclusive is not a pass.
+- **Evidence belongs to one head.** Record the commit each check ran against. Evidence from another head is stale and must be rerun, except a local check whose inputs the new head did not change. This exception never relaxes `/stage-deploy`'s exact-head gates.
+- **What blocks.** Block on a failing check at the current head, a violated acceptance criterion or task constraint, a bug a user would hit, documentation the change made wrong, a security or safety defect, a breached authorization or approval gate, or an unresolved blocking finding from a required review. Report a problem the base already has in one line and do not block on it unless the change copies it or newly reaches it. Put style preferences and other improvements that break none of these in follow-ups.
+- **Verify once.** Run full verification once, at the code-ready head. After a rebase, conflict resolution, or minor fix, run one focused re-check of what changed at the new head. A wording-only change needs only formatting and link checks. New behavior, a redesign, or a large new diff needs full verification again. This limits extra verification passes; it does not waive the required evaluator re-review after fixes.
+
 ### Capability routing
 
 Invoke `/create-verification-skill` for repeated real-surface checks, `/blast-radius` for downstream or contract risk, and `/benchmark-checklist` for performance measurement. Perform optional independent checks sequentially rather than dispatching child workers; Autopilot's required independent evaluator takes precedence. Invoke `/code-review` for each non-trivial review and `/interrogate` for high-risk changes. Run each review once, even though both appear in this list, unless fixes require re-review.
@@ -36,7 +43,7 @@ Ask the user before expensive or destructive tests lacking authorization or safe
 
 ## Output
 
-Report acceptance criteria with actual verification evidence, checks and outcomes, review findings if applicable, unavailable or inconclusive checks, and remaining limitations. Carry actionable failures back to Build; carry verified evidence forward to Deploy.
+Report acceptance criteria with actual verification evidence and the head it ran against, checks and outcomes, review findings if applicable, and remaining limitations. End with a **Not checked** line naming what was skipped, unavailable, inconclusive, or verified only on a lower-fidelity surface, and why; write `Not checked: none` only when that is true. Carry actionable failures back to Build; carry verified evidence forward to Deploy.
 
 ## Best Size
 

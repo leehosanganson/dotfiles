@@ -77,7 +77,7 @@ The inventory below lists shared invokable skills by capability area, then Autop
 
 ### Autopilot task playbooks
 
-- **Playbooks:** `Playbook: autopilot`, `Playbook: bug-fix`, `Playbook: feature-work`, `Playbook: multi-phase-plan`, `Playbook: pause-safely`, `Playbook: performance`, `Playbook: prototype`, `Playbook: refactoring`, `Playbook: session-pickup`, `Playbook: visual-parity`, `Playbook: worktree-cleanup`.
+- **Playbooks:** `Playbook: autopilot`, `Playbook: autonomous-run`, `Playbook: bug-fix`, `Playbook: feature-work`, `Playbook: hillclimb`, `Playbook: multi-phase-plan`, `Playbook: pause-safely`, `Playbook: performance`, `Playbook: prototype`, `Playbook: refactoring`, `Playbook: session-pickup`, `Playbook: visual-parity`, `Playbook: worktree-cleanup`.
 - **Skills:** `/babysit`, `/delegate`, `/diagnose-issues`, `/plan`, `/project-context`, `/raise-pr`, `/research`.
 
 ### Autopilot lifecycle stage skills

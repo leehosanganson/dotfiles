@@ -179,12 +179,14 @@ unrelated publishing, deployment, destructive actions, or other gated operations
 ### Playbooks
 
 - Playbook: [`/autopilot`](references/playbooks/autopilot.md) — The user explicitly authorizes a sustained autonomous engineering run or multi-PR improvement cycle with a goal and completion criteria. The `/autopilot` skill is the ordinary task router; an explicit invocation for implementation authorizes scoped commits and PR creation, but not sustained work or merging.
+- Playbook: `autonomous-run` ([playbook](references/playbooks/autonomous-run.md)) — Within an authorized sustained run, drive work until a pass/fail done predicate holds, with one kept-or-reverted change per iteration.
 - `/babysit` ([skill](../babysit/SKILL.md)) — The user asks to monitor or shepherd an existing PR/stack toward a reviewable, merge-ready state.
 - Playbook: `bug-fix` ([playbook](references/playbooks/bug-fix.md)) — A coding defect has a concrete, observable failure.
 - `/delegate` ([skill](../delegate/SKILL.md)) — Multi-step work where bounded contributor tasks can help; the main agent retains lifecycle and stage ownership.
 - `/diagnose-issues` ([skill](../diagnose-issues/SKILL.md)) — Triage an unclear homelab or connected-infrastructure symptom before the owning subsystem is known; hand off to its specialist skill once identified.
 - Playbook: [`feature-work`](references/playbooks/feature-work.md) — Implementing a scoped feature or user-facing behavior; new feature work normally starts in an isolated worktree via `/feature-worktree` ([skill](../feature-worktree/SKILL.md)).
 - `/feature-worktree` ([skill](../feature-worktree/SKILL.md)) — Start feature work in a dedicated worktree/local branch and route the branch through scoped PR creation authorized by autopilot or the user's explicit request, follow-up, and separately gated merging.
+- Playbook: `hillclimb` ([playbook](references/playbooks/hillclimb.md)) — Sustained improvement of one measurable quantity toward a target with a frozen harness and keep-or-revert attempts.
 - Playbook: `multi-phase-plan` ([playbook](references/playbooks/multi-phase-plan.md)) — The user asks for a multi-phase or multi-PR plan, or a sustained run needs a durable plan file before execution. Writes a plan file only when explicitly requested or needed by an authorized sustained run; execution needs a separate go.
 - Playbook: `pause-safely` ([playbook](references/playbooks/pause-safely.md)) — The user asks to pause, context is about to be compacted, or the session is going offline during substantive in-flight work.
 - Playbook: `performance` ([playbook](references/playbooks/performance.md)) — Investigating or changing performance, latency, throughput, or resource use.

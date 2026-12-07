@@ -24,7 +24,7 @@ Use a supplied positional size (`small`, `medium`, or `large`) when valid and ap
 2. Inspect enough relevant instructions, documentation, code, interfaces, tests, and tooling to ground the plan. Use authoritative external sources only to resolve a concrete factual uncertainty. Apply `/principle-read-before-writing` and `/principle-context-boundaries`.
 3. Describe the current context and proposed behavior/design, including boundaries, data/control flow, compatibility, edge cases, dependencies, and risks as relevant.
 4. Break the work into ordered, testable vertical slices with owners, dependencies, acceptance criteria, verification, and safe parallelism. Identify migration, rollout, and rollback gates where needed. Apply `/principle-sequence-verifiable-units` and `/principle-safe-concurrency`.
-5. Recommend the simplest fitting approach and map each acceptance criterion to a verification check.
+5. Recommend the simplest fitting approach and map each acceptance criterion to a verification check: an exact command and pass condition, a named real-surface scenario, or an explicit reason it can only be judged by inspection.
 
 ## Output
 

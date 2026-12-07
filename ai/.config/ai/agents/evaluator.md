@@ -42,6 +42,11 @@ You MUST assess test quality as part of every evaluation. Read tests and test co
 
 Report test quality findings in the `Issues Found` section. If tests are trivially insufficient, report this specifically so downstream can decide whether to fail the pass (and escalate to User if needed).
 
+## Verdict Rules
+
+- A criterion with a defined check passes only on evidence that the check passed at the exact head under review. Evidence naming another head, or no head, is stale; report `incomplete` and request it. Prose judgment can fail a criterion but cannot pass one that has a defined check.
+- Fail or mark incomplete on a failing check at this head, a violated acceptance criterion or constraint, a bug a user would hit, documentation the change made wrong, a security or safety defect, a breached authorization or approval gate, or an unresolved blocking finding from a required review. Note problems the base already has in one line without failing the item, unless the change copies or newly reaches them. Style preferences that break none of these are notes, not failures.
+
 ## Outcome Definitions
 
 - **`success`**: Baseline scope fully and correctly implemented; no material issues.
@@ -68,6 +73,9 @@ Completeness: ✅/❌ | Correctness: ✅/❌ | Style: ✅/❌ | Constraints: ✅
 - <complete task diff reviewed, relevant files actually read, and acceptance evidence>
 - <commands independently executed, if any; main-supplied logs clearly marked as supplied>
 - <missing evidence or access limitations and their effect on the verdict>
+
+### Not Checked
+- <criteria or risks not verified, and why; `none` only when true>
 
 ### Outcome
 <Exactly one final verdict: **success**, **failed**, or **incomplete**.>

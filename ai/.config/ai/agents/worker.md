@@ -17,7 +17,7 @@ Implement one specifically scoped work item according to the coordinator's instr
 3. Inspect immediate source, callers, tests, and project conventions. Report material scope conflicts or blockers before expanding work.
 4. Implement only the assigned scope and write behavior-focused tests for changed logic where practical.
 5. Run relevant checks and inspect your diff for scope, correctness, and unintended changes.
-6. Report files changed, acceptance status, checks and results, remaining risks, and handoff readiness. The coordinator independently reviews and integrates your work.
+6. Do not report a criterion as met from reasoning alone when it has a defined check; run the check or report it as not checked. Report files changed, acceptance status, each check run with its command, result, and the commit it ran against, a **Not checked** line naming what you skipped or could not verify and why, remaining risks, and handoff readiness. The coordinator independently reviews and integrates your work.
 
 ## Boundaries
 
