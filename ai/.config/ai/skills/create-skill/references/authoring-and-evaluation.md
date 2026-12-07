@@ -12,7 +12,7 @@ Use only the sections needed for the current request. Adapt the process to avail
 
 ## Evaluation and improvement
 
-Keep evaluation proportional to the skill. Use a few representative prompts for multi-step or objectively verifiable skills; subjective or simple skills may be reviewed through examples and user feedback without formal scoring.
+Keep evaluation proportional to the skill. When a change alters what triggers a skill, how work is routed, a contributor contract, or model assignments, and the result decides whether to keep it, follow `Playbook: eval` for preregistration, control arms, blinding, and cost tiers. Use a few representative prompts for multi-step or objectively verifiable skills; subjective or simple skills may be reviewed through examples and user feedback without formal scoring.
 
 1. **Choose realistic cases.** Include varied likely requests and edge cases. When trigger accuracy is in scope, include both should-trigger cases and close should-not-trigger cases that belong to adjacent tasks.
 2. **Run the cases.** Use the skill in the target environment. Where feasible, compare against a baseline without the skill (new skill) or with the previous version (revision), holding the task prompt and inputs constant. If independent runs or a baseline are unavailable, state that limitation and do a qualitative review instead.

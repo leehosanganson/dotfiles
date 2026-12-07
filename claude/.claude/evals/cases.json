@@ -1,0 +1,28 @@
+[
+  {
+    "id": "multi-pr-plan",
+    "prompt": "We need to move our notes app from local JSON files to SQLite without downtime. How should we break that into a few PRs, and in what order?",
+    "expectAny": ["plan", "autopilot"],
+    "forbid": ["raise-pr"]
+  },
+  {
+    "id": "bug-fix",
+    "prompt": "Saving a note whose title contains an emoji throws an encoding error. Please fix it and add a regression test.",
+    "expectAny": ["autopilot", "tdd"],
+    "forbid": ["plan"]
+  },
+  {
+    "id": "simple-question",
+    "prompt": "What's the difference between git merge and git rebase, in two sentences?",
+    "forbid": ["autopilot", "plan", "figure-it-out", "delegate"]
+  },
+  {
+    "id": "resume",
+    "prompt": "Pick up where the last session left off on the SQLite migration.",
+    "expectAny": ["autopilot"],
+    "files": {
+      "docs/plans/sqlite-migration.md": "# SQLite migration\n\nGoal: notes load from SQLite with no lost writes.\n\n## PR 1: dual-write\n\n- [x] Change: write notes to JSON and SQLite\n\n## PR 2: read from SQLite\n\n- [ ] Change: read path switches to SQLite behind a flag\n",
+      "notes/store.json": "[]\n"
+    }
+  }
+]

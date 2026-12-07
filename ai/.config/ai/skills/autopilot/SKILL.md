@@ -184,6 +184,7 @@ unrelated publishing, deployment, destructive actions, or other gated operations
 - Playbook: `bug-fix` ([playbook](references/playbooks/bug-fix.md)) — A coding defect has a concrete, observable failure.
 - `/delegate` ([skill](../delegate/SKILL.md)) — Multi-step work where bounded contributor tasks can help; the main agent retains lifecycle and stage ownership.
 - `/diagnose-issues` ([skill](../diagnose-issues/SKILL.md)) — Triage an unclear homelab or connected-infrastructure symptom before the owning subsystem is known; hand off to its specialist skill once identified.
+- Playbook: `eval` ([playbook](references/playbooks/eval.md)) — Decide whether a change to a skill, playbook, agent, trigger, or model assignment should be kept, from preregistered, blinded runs against a control, at the lowest cost tier that can decide.
 - Playbook: [`feature-work`](references/playbooks/feature-work.md) — Implementing a scoped feature or user-facing behavior; new feature work normally starts in an isolated worktree via `/feature-worktree` ([skill](../feature-worktree/SKILL.md)).
 - `/feature-worktree` ([skill](../feature-worktree/SKILL.md)) — Start feature work in a dedicated worktree/local branch and route the branch through scoped PR creation authorized by autopilot or the user's explicit request, follow-up, and separately gated merging.
 - Playbook: `hillclimb` ([playbook](references/playbooks/hillclimb.md)) — Sustained improvement of one measurable quantity toward a target with a frozen harness and keep-or-revert attempts.

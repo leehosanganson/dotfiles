@@ -2,3 +2,4 @@
 set -e
 
 npm exec -- lint-staged
+node ai/.config/ai/scripts/check-stack.mjs
