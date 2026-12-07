@@ -7,7 +7,7 @@ This project contains vendor-neutral agent guidance and reusable skills. Skills,
 - Keep `AGENTS.md`, agent role instructions, skills, and autopilot playbooks runtime-agnostic. Refer to capabilities (for example, task tracking, repository inspection, or subagent dispatch) rather than hard-coded tool identifiers or vendor-specific prompt commands.
 - Harness integrations belong in that harness's configuration package, outside this project. Put model assignments, permissions, agent metadata, tool mappings, commands, setup scripts, and adapters there; connect shared guidance through the runtime's supported resource-loading mechanism.
 - Domain-specific skills may name the external platform they operate (such as GitHub or Kubernetes), but should describe the goal and select among available equivalent interfaces where possible. This does not make the shared prompt framework vendor-bound.
-- Preserve upstream licenses and attribution as legal metadata. They are not agent instructions and are exempt from prompt portability checks.
+- Preserve upstream licenses and attribution as legal metadata; see [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md) for material adapted from pstack. They are not agent instructions and are exempt from prompt portability checks.
 
 ## How the workflow is organized
 
@@ -32,7 +32,7 @@ When naming a callable skill, use `/skill-name`. Identify a task workflow with t
 
 ### 1. Plan
 
-Learn the code first with `/how` (explain how code works), `/why` (find why code was built), and `/teach` (explain work simply). For a large or unattended job, use `/figure-it-out` to design a custom playbook, then `/show-me-your-work` to log decisions.
+Learn the code first with `/how` (explain how code works), `/why` (find why code was built), and `/teach` (explain work simply). For a large or unattended job, use `/figure-it-out` to design a custom playbook. Multi-phase and multi-PR work keeps a committed plan file (`Playbook: multi-phase-plan`) and a local decision trail (`/show-me-your-work`), so a later session in any harness can resume from disk.
 
 ### 2. Design
 
@@ -77,7 +77,7 @@ The inventory below lists shared invokable skills by capability area, then Autop
 
 ### Autopilot task playbooks
 
-- **Playbooks:** `Playbook: autopilot`, `Playbook: bug-fix`, `Playbook: feature-work`, `Playbook: pause-safely`, `Playbook: performance`, `Playbook: prototype`, `Playbook: refactoring`, `Playbook: session-pickup`, `Playbook: visual-parity`, `Playbook: worktree-cleanup`.
+- **Playbooks:** `Playbook: autopilot`, `Playbook: bug-fix`, `Playbook: feature-work`, `Playbook: multi-phase-plan`, `Playbook: pause-safely`, `Playbook: performance`, `Playbook: prototype`, `Playbook: refactoring`, `Playbook: session-pickup`, `Playbook: visual-parity`, `Playbook: worktree-cleanup`.
 - **Skills:** `/babysit`, `/delegate`, `/diagnose-issues`, `/plan`, `/project-context`, `/raise-pr`, `/research`.
 
 ### Autopilot lifecycle stage skills

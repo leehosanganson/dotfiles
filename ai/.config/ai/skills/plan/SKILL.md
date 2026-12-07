@@ -10,7 +10,7 @@ description: >-
 
 ## Contract
 
-This skill is analysis-only. It must not implement changes or create project files unless separately authorized. Keep one-step tasks lightweight. For the lifecycle-owned Plan procedure, see [`/stage-plan`](../stage-plan/SKILL.md).
+This skill is analysis-only. It must not implement changes or create project files unless separately authorized. Keep one-step tasks lightweight. For the lifecycle-owned Plan procedure, see [`/stage-plan`](../stage-plan/SKILL.md). For multi-phase or multi-PR work that must survive sessions, follow `Playbook: multi-phase-plan`; it writes a plan file only under its stated authorization conditions and otherwise returns the plan inline.
 
 Use a supplied positional size (`small`, `medium`, or `large`) when valid and appropriate; otherwise infer from scope without asking.
 

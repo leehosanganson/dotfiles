@@ -20,7 +20,7 @@ rather than restating them. Use `/stage-deploy` to follow through on authorized 
 
 An explicit user invocation of Autopilot for bounded implementation authorizes task-scoped commits, branch push, and pull request creation after verification, unless the user sets a narrower delivery boundary. It does not authorize merging, deployment, unrelated changes, weakening checks, or destructive actions. Follow the sustained playbook for explicitly authorized self-improvement and other sustained runs.
 
-Automatic routing, reading this skill, or a runtime activating its workflow checks does not grant delivery permission. For an ordinary implementation request without an explicit Autopilot invocation or separate publication request, stop at verified local changes. Planning and review requests remain read-only. Runtime adapters support this policy; they do not expand its authorization or make optional delegation mandatory.
+Automatic routing, reading this skill, or a runtime activating its workflow checks does not grant delivery permission. For an ordinary implementation request without an explicit Autopilot invocation or separate publication request, stop at verified local changes. Planning and review requests remain read-only, except for a plan file and local decision trail written under the conditions in `Playbook: multi-phase-plan`. Runtime adapters support this policy; they do not expand its authorization or make optional delegation mandatory.
 
 ## When
 
@@ -185,6 +185,7 @@ unrelated publishing, deployment, destructive actions, or other gated operations
 - `/diagnose-issues` ([skill](../diagnose-issues/SKILL.md)) — Triage an unclear homelab or connected-infrastructure symptom before the owning subsystem is known; hand off to its specialist skill once identified.
 - Playbook: [`feature-work`](references/playbooks/feature-work.md) — Implementing a scoped feature or user-facing behavior; new feature work normally starts in an isolated worktree via `/feature-worktree` ([skill](../feature-worktree/SKILL.md)).
 - `/feature-worktree` ([skill](../feature-worktree/SKILL.md)) — Start feature work in a dedicated worktree/local branch and route the branch through scoped PR creation authorized by autopilot or the user's explicit request, follow-up, and separately gated merging.
+- Playbook: `multi-phase-plan` ([playbook](references/playbooks/multi-phase-plan.md)) — The user asks for a multi-phase or multi-PR plan, or a sustained run needs a durable plan file before execution. Writes a plan file only when explicitly requested or needed by an authorized sustained run; execution needs a separate go.
 - Playbook: `pause-safely` ([playbook](references/playbooks/pause-safely.md)) — The user asks to pause, context is about to be compacted, or the session is going offline during substantive in-flight work.
 - Playbook: `performance` ([playbook](references/playbooks/performance.md)) — Investigating or changing performance, latency, throughput, or resource use.
 - `/plan` ([skill](../plan/SKILL.md)) — The user asks for a plan, or a nontrivial implementation needs an analysis phase before work begins.
