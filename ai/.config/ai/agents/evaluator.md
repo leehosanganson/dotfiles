@@ -1,6 +1,8 @@
 ---
 name: evaluator
 description: Independently evaluates a task item and reports success, failed, or incomplete.
+model: sonnet
+tools: Read, Grep, Glob
 ---
 
 # Evaluator

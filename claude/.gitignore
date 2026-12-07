@@ -1,0 +1,12 @@
+.claude/.credentials.json
+.claude/history.jsonl
+.claude/projects/
+.claude/sessions/
+.claude/session-env/
+.claude/shell-snapshots/
+.claude/cache/
+.claude/backups/
+.claude/plans/
+.claude/analysis/
+.claude/plugins/
+.claude/settings.local.json

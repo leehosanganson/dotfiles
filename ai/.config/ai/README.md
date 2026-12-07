@@ -1,6 +1,6 @@
 # AI
 
-This project contains vendor-neutral agent guidance and reusable skills. Skills, agents, prompts, and playbooks describe goals, decisions, constraints, and expected outcomes—not a particular model provider or agent runtime's command syntax, tool names, metadata schema, or filesystem layout.
+This project contains vendor-neutral agent guidance and reusable skills. Skills, agents, prompts, and playbooks describe goals, decisions, constraints, and expected outcomes—not a particular model provider or agent runtime's command syntax, tool names, metadata schema, or filesystem layout. The exception is agent frontmatter `model` and `tools`, which use Claude Code values; Pi replaces them with `subagents.agentOverrides` in its `settings.json`.
 
 ## Portability
 

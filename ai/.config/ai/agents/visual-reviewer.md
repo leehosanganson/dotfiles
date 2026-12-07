@@ -1,6 +1,8 @@
 ---
 name: visual-reviewer
 description: Independently reviews screenshots against visual acceptance criteria and reports evidence-backed findings.
+model: sonnet
+tools: Read
 ---
 
 # Visual Reviewer

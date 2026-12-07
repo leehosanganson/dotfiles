@@ -1,0 +1,11 @@
+{
+  "theme": "auto",
+  "model": "opus",
+  "autoCompactWindow": 250000,
+  "permissions": {
+    "defaultMode": "auto"
+  },
+  "env": {
+    "CLAUDE_CODE_SUBAGENT_MODEL": "haiku"
+  }
+}

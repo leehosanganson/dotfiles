@@ -1,7 +1,8 @@
 ---
 name: planner
 description: Read-only planning for high-risk engineering work before the parent decides whether to implement.
-tools: read, grep, find, ls
+model: sonnet
+tools: Read, Grep, Glob
 defaultContext: fresh
 ---
 

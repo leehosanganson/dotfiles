@@ -112,12 +112,21 @@
     },
     "agentOverrides": {
       "explorer": {
+        "model": "inherit",
         "tools": ["read", "ls"],
         "subagentOnlyExtensions": [
           "~/dotfiles/pi/system-one/src/evaluator-file-guard.ts"
         ]
       },
+      "worker": {
+        "model": "inherit"
+      },
+      "planner": {
+        "model": "inherit",
+        "tools": ["read", "grep", "find", "ls"]
+      },
       "evaluator": {
+        "model": "inherit",
         "tools": ["read", "ls"],
         "subagentOnlyExtensions": [
           "~/dotfiles/pi/system-one/src/evaluator-access.ts"
