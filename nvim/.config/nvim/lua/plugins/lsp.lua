@@ -34,6 +34,19 @@ return {
         cmd = { "yaml-language-server", "--stdio" },
         filetypes = { "yaml" },
         root_markers = { ".git" },
+        settings = {
+          yaml = {
+            kubernetes = true,
+            schemaStore = { enable = false, url = "" },
+            schemas = {},
+            validate = true,
+            completion = true,
+            hover = true,
+            format = { enable = false },
+          },
+        },
+        -- Mutate settings in place: the client captures the settings table before
+        -- before_init runs, so reassigning config.settings would never reach the server.
         before_init = function(_, config)
           local k8s_schema = {
             ["https://raw.githubusercontent.com/yannh/kubernetes-json-schema/master/v1.32.0-standalone-strict/all.json"] = {
@@ -53,17 +66,7 @@ return {
             yaml_schemas[url] = globs
           end
 
-          config.settings = {
-            yaml = {
-              kubernetes = true,
-              schemaStore = { enable = false, url = "" },
-              schemas = yaml_schemas,
-              validate = true,
-              completion = true,
-              hover = true,
-              format = { enable = false },
-            },
-          }
+          config.settings.yaml.schemas = yaml_schemas
         end,
       })
 
@@ -127,14 +130,17 @@ return {
         cmd = { "vscode-json-language-server", "--stdio" },
         filetypes = { "json", "jsonc" },
         root_markers = { ".git" },
+        settings = {
+          json = {
+            schemas = {},
+            validate = { enable = true },
+          },
+        },
+        -- Mutate settings in place: the client captures the settings table before
+        -- before_init runs, so reassigning config.settings would never reach the server.
         before_init = function(_, config)
           local ok, schemastore = pcall(require, "schemastore")
-          config.settings = {
-            json = {
-              schemas = ok and schemastore.json.schemas() or {},
-              validate = { enable = true },
-            },
-          }
+          if ok then config.settings.json.schemas = schemastore.json.schemas() end
         end,
       })
 
