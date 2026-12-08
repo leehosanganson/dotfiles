@@ -7,6 +7,7 @@
     "defaultMode": "auto"
   },
   "model": "opus",
+  "outputStyle": "eli5",
   "enabledPlugins": {
     "langfuse-observability@langfuse-observability": true
   },

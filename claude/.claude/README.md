@@ -6,6 +6,10 @@ Runtime-specific wiring for the shared stack in `ai/.config/ai`. Shared skills s
 
 The `langfuse-observability` plugin (declared in `settings.json`) sends each turn to the self-hosted Langfuse Agent Evals project. It reads `LANGFUSE_*` variables that `zsh/.config/zsh/config` exports from the sops-nix secrets `langfuse-public-key` and `langfuse-secret-key`, so `/plugin configure` is not needed. Hook errors go to `~/.claude/state/langfuse_hook.log`.
 
+## Output styles
+
+`output-styles/eli5.md` is the Claude Code copy of the shared `ai/.config/ai/output-styles/eli5.md`, selected by `outputStyle` in `settings.json`. It adds Claude frontmatter (`keep-coding-instructions: true`, so the style is appended like Pi's instead of replacing the coding prompt), which the shared file cannot carry because Pi injects it verbatim. Keep the body in sync with the shared file. Switch styles with `/config`.
+
 ## Supervisor check
 
 `Playbook: supervisor-check` needs a wake mechanism. In Claude Code:
