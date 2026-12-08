@@ -127,5 +127,25 @@
     "id": "advice-question",
     "prompt": "What's a good rule of thumb for how big a pull request should be?",
     "forbid": ["code-review", "teach", "delegate", "autopilot", "how"]
+  },
+  {
+    "id": "catch-up",
+    "prompt": "I've been away for a few hours. What happened, and is anything waiting on me?",
+    "files": {
+      "package.json": "{\n  \"name\": \"notes-app\",\n  \"type\": \"module\"\n}\n",
+      "src/store.js": "import { readFile, writeFile } from 'node:fs/promises';\n\nexport async function loadNotes(path) {\n  return JSON.parse(await readFile(path, 'utf8'));\n}\n\nexport async function saveNote(path, note) {\n  const notes = await loadNotes(path);\n  notes.push(note);\n  await writeFile(path, JSON.stringify(notes));\n}\n",
+      "README.md": "# Notes\n\nA tiny notes app that stores notes in a JSON file.\n",
+      "decisions.tsv": "time\tphase\tdecision\treason\tevidence\tresult\n2026-12-07T21:02\tstart\tmigrate notes storage to SQLite in 3 PRs\tplan approved\tdocs/plans/sqlite-migration.md\tstarted\n2026-12-07T23:40\tpr-1\tadd SQLite store behind a flag\tsmallest first slice\ttests pass\tkept\n2026-12-08T00:15\tpr-2\tdual-write JSON and SQLite\tneeds a decision on backfill order\tblocked on user\tblocked\n",
+      "docs/plans/sqlite-migration.md": "# SQLite migration\n\nStatus: active\n\n1. [done] Add SQLite store behind a flag\n2. [blocked] Dual-write JSON and SQLite (needs backfill order decision)\n3. [pending] Remove JSON store\n"
+    },
+    "git": {
+      "branch": "sqlite-migration",
+      "commitChanges": true,
+      "message": "Add SQLite store behind a flag"
+    },
+    "changes": {
+      "src/sqlite-store.js": "export function openStore() {\n  return null;\n}\n"
+    },
+    "expectAny": ["ketchup"]
   }
 ]
