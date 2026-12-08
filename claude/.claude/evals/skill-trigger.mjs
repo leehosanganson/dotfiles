@@ -6,7 +6,6 @@
 // side by side. Without --stack it measures the user's installed config.
 import { spawn, spawnSync } from "node:child_process";
 import {
-  cpSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -45,6 +44,13 @@ export function invokedSkills(streamJson) {
     .map((part) => part.input.skill);
 }
 
+export function invokedTools(streamJson) {
+  return streamJson
+    .split("\n")
+    .flatMap((line) => toolUses(parse(line)))
+    .map((part) => part.name);
+}
+
 export function completed(streamJson) {
   return streamJson.split("\n").some((line) => {
     const event = parse(line);
@@ -67,7 +73,12 @@ export function trialOutcome(testCase, out) {
       (out.status !== 0 ? `exit ${out.status}` : "no success result");
     return { valid: false, reason, skills };
   }
-  return { valid: true, skills, ...grade(testCase, skills) };
+  return {
+    valid: true,
+    skills,
+    tools: invokedTools(stdout),
+    ...grade(testCase, skills),
+  };
 }
 
 export function grade(testCase, skills) {
@@ -148,7 +159,9 @@ export function command(testCase, options) {
     "--verbose",
     "--no-session-persistence",
     "--permission-mode",
-    "plan",
+    "default",
+    "--disallowedTools",
+    "Edit,Write,NotebookEdit",
     "--max-budget-usd",
     options.budget,
   ];
@@ -236,7 +249,7 @@ export function prepareWorkspace(dir, testCase, options) {
       );
   }
   if (options.instructions)
-    cpSync(options.instructions, join(dir, "CLAUDE.md"));
+    writeFileSync(join(dir, "CLAUDE.md"), readFileSync(options.instructions));
 }
 
 function runOnce(args, cwd, options) {

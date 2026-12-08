@@ -8,6 +8,7 @@ import {
   mkdtempSync,
   readFileSync,
   readlinkSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -19,6 +20,7 @@ import {
   shouldStop,
   grade,
   invokedSkills,
+  invokedTools,
   parseArgs,
   prepareWorkspace,
   trialOutcome,
@@ -61,6 +63,7 @@ const stream = [
 
 test("invoked skills come from assistant Skill tool calls in order, ignoring other events", () => {
   assert.deepEqual(invokedSkills(stream), ["autopilot", "plan"]);
+  assert.deepEqual(invokedTools(stream).filter((n) => n === "Skill").length, 2);
   assert.deepEqual(invokedSkills(""), []);
 });
 
@@ -118,7 +121,11 @@ test("each run is headless, read-only, unpersisted, and budget-capped", () => {
     "--output-format",
   ])
     assert.ok(args.includes(flag), flag);
-  assert.equal(args[args.indexOf("--permission-mode") + 1], "plan");
+  assert.equal(args[args.indexOf("--permission-mode") + 1], "default");
+  assert.equal(
+    args[args.indexOf("--disallowedTools") + 1],
+    "Edit,Write,NotebookEdit",
+  );
   assert.equal(args[args.indexOf("--max-budget-usd") + 1], "0.25");
   assert.equal(args[args.indexOf("--model") + 1], "m");
   assert.ok(!args.includes("--setting-sources"));
@@ -201,6 +208,17 @@ test("an isolated workspace links only the given stack and plants a git branch w
     readFileSync(join(dir, "CLAUDE.md"), "utf8"),
     "Use autopilot.\n",
   );
+  const linkDir = mkdtempSync(join(tmpdir(), "inst-"));
+  writeFileSync(join(linkDir, "AGENTS.md"), "Shared.\n");
+  mkdirSync(join(linkDir, "rt"));
+  symlinkSync("../AGENTS.md", join(linkDir, "rt", "CLAUDE.md"));
+  const linked = mkdtempSync(join(tmpdir(), "ws-"));
+  prepareWorkspace(
+    linked,
+    {},
+    { instructions: join(linkDir, "rt", "CLAUDE.md") },
+  );
+  assert.equal(readFileSync(join(linked, "CLAUDE.md"), "utf8"), "Shared.\n");
   const git = (...a) =>
     spawnSync("git", a, { cwd: dir, encoding: "utf8" }).stdout.trim();
   assert.equal(git("branch", "--show-current"), "topic");
