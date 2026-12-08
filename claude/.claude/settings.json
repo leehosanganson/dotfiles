@@ -20,5 +20,6 @@
   },
   "autoCompactWindow": 250000,
   "theme": "auto",
-  "remoteControlAtStartup": true
+  "remoteControlAtStartup": true,
+  "agentPushNotifEnabled": true
 }
