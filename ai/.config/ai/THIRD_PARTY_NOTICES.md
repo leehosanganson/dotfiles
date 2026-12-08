@@ -6,7 +6,7 @@ Parts of this skill collection are adapted from [pstack](https://github.com/curs
 
 Last compared against upstream commit `bcb1b6a7e2ff21ce0adcc5810bf5fbfb5879805a` (2026-12-07). Update this line when porting further upstream changes.
 
-Skills and playbooks derived from pstack: `/architect`, `/arena`, `/benchmark-checklist`, `/blast-radius`, `/create-verification-skill`, `/figure-it-out`, `/how`, `/interrogate`, `/no-comments`, `/show-me-your-work`, `/tdd`, `/teach`, `/why`, the fan-out guidance in `/delegate`, the `principle-*` skills that share upstream names, and the Autopilot playbooks `autonomous-run`, `bug-fix`, `eval`, `feature-work`, `hillclimb`, `multi-phase-plan`, `pause-safely`, `performance`, `prototype`, `refactoring`, `session-pickup`, `visual-parity`, and `worktree-cleanup`.
+Skills and playbooks derived from pstack: `/architect`, `/arena`, `/benchmark-checklist`, `/blast-radius`, `/create-verification-skill`, `/figure-it-out`, `/how`, `/interrogate`, `/ketchup`, `/no-comments`, `/show-me-your-work`, `/tdd`, `/teach`, `/why`, the fan-out guidance in `/delegate`, the `principle-*` skills that share upstream names, and the Autopilot playbooks `autonomous-run`, `bug-fix`, `eval`, `feature-work`, `hillclimb`, `multi-phase-plan`, `pause-safely`, `performance`, `prototype`, `refactoring`, `session-pickup`, `supervisor-check` (from the upstream overnight guide), `visual-parity`, and `worktree-cleanup`.
 
 ```text
 MIT License

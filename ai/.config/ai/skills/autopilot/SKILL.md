@@ -199,6 +199,7 @@ unrelated publishing, deployment, destructive actions, or other gated operations
 - `/research` ([skill](../research/SKILL.md)) — A question needs investigation across multiple local or external sources, comparison, or evidence-backed synthesis.
 - `/self-improvement` ([skill](../self-improvement/SKILL.md)) — An explicit request to start or resume sustained project improvements. Follow [Playbook: autopilot](references/playbooks/autopilot.md) and check outstanding PRs before choosing new work. Use the playbook's merge-by-default policy unless the user says PR-only.
 - Playbook: `session-pickup` ([playbook](references/playbooks/session-pickup.md)) — Resuming substantive in-flight work from an earlier session, handoff, or compaction. After reconciliation, return outstanding Autopilot PRs to `/stage-deploy`; for sustained work, also follow the sustained playbook's resume instructions.
+- Playbook: `supervisor-check` ([playbook](references/playbooks/supervisor-check.md)) — A scheduled or heartbeat wake for authorized sustained runs, or the user asks to check on runs in progress: take at most one authorized step per run, stop at every gate, and report waiting decisions with `/ketchup`.
 - Playbook: `visual-parity` ([playbook](references/playbooks/visual-parity.md)) — Matching an implementation to an authoritative screenshot or visual reference.
 - Playbook: `worktree-cleanup` ([playbook](references/playbooks/worktree-cleanup.md)) — The user asks to reclaim disk or remove Git worktrees and related stale development artifacts.
 
