@@ -1,13 +1,24 @@
 {
   "$schema": "https://json.schemastore.org/claude-code-settings.json",
-  "theme": "auto",
-  "model": "opus",
-  "autoCompactWindow": 250000,
+  "env": {
+    "CLAUDE_CODE_SUBAGENT_MODEL": "haiku"
+  },
   "permissions": {
     "defaultMode": "auto"
   },
-  "remoteControlAtStartup": true,
-  "env": {
-    "CLAUDE_CODE_SUBAGENT_MODEL": "haiku"
-  }
+  "model": "opus",
+  "enabledPlugins": {
+    "langfuse-observability@langfuse-observability": true
+  },
+  "extraKnownMarketplaces": {
+    "langfuse-observability": {
+      "source": {
+        "source": "github",
+        "repo": "langfuse/Claude-Observability-Plugin"
+      }
+    }
+  },
+  "autoCompactWindow": 250000,
+  "theme": "auto",
+  "remoteControlAtStartup": true
 }

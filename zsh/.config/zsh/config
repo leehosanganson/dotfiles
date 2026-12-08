@@ -8,6 +8,21 @@ if [[ -f "$HOME/.nix-profile/etc/profile.d/hm-session-vars.sh" ]]; then
   source "$HOME/.nix-profile/etc/profile.d/hm-session-vars.sh"
 fi
 
+# Langfuse tracing for Claude Code and Pi (self-hosted, Agent Evals project).
+# Both plugins read these variables before their own config.
+_langfuse_secrets="$HOME/.config/sops-nix/secrets"
+if [[ -r "$_langfuse_secrets/langfuse-public-key" && -r "$_langfuse_secrets/langfuse-secret-key" ]]; then
+  export LANGFUSE_BASE_URL="https://langfuse.homelab.leehosanganson.dev"
+  export LANGFUSE_PUBLIC_KEY="$(<"$_langfuse_secrets/langfuse-public-key")"
+  export LANGFUSE_SECRET_KEY="$(<"$_langfuse_secrets/langfuse-secret-key")"
+  export LANGFUSE_USER_ID="$USER"
+  # Media uploads use presigned URLs to the cluster-internal Garage endpoint,
+  # which clients cannot reach, so send text markers instead of images.
+  export LANGFUSE_MEDIA_UPLOAD_ENABLED=false
+  export CC_LANGFUSE_CAPTURE_IMAGES=false
+fi
+unset _langfuse_secrets
+
 ZSH_THEME="agnoster"
 LANG=en_US.UTF-8
 export LC_ALL=en_US.UTF-8

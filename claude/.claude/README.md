@@ -2,6 +2,10 @@
 
 Runtime-specific wiring for the shared stack in `ai/.config/ai`. Shared skills stay vendor-neutral; anything that names Claude Code features lives here.
 
+## Langfuse tracing
+
+The `langfuse-observability` plugin (declared in `settings.json`) sends each turn to the self-hosted Langfuse Agent Evals project. It reads `LANGFUSE_*` variables that `zsh/.config/zsh/config` exports from the sops-nix secrets `langfuse-public-key` and `langfuse-secret-key`, so `/plugin configure` is not needed. Hook errors go to `~/.claude/state/langfuse_hook.log`.
+
 ## Supervisor check
 
 `Playbook: supervisor-check` needs a wake mechanism. In Claude Code:
