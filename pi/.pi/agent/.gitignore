@@ -6,3 +6,5 @@ powerline-footer/
 pi-subagents/
 models-store.json
 missions
+# git package clones installed by pi
+git/

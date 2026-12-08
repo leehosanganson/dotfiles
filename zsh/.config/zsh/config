@@ -20,6 +20,10 @@ if [[ -r "$_langfuse_secrets/langfuse-public-key" && -r "$_langfuse_secrets/lang
   # which clients cannot reach, so send text markers instead of images.
   export LANGFUSE_MEDIA_UPLOAD_ENABLED=false
   export CC_LANGFUSE_CAPTURE_IMAGES=false
+  # Trace names: repo, branch, harness. Needs the forked plugins (see
+  # claude/.claude/README.md and pi/README.md).
+  export CC_LANGFUSE_TRACE_NAME='{repo} · {branch} · claude-code'
+  export PI_LANGFUSE_TRACE_NAME='{repo} · {branch} · pi'
 fi
 unset _langfuse_secrets
 

@@ -4,7 +4,7 @@ Runtime-specific wiring for the shared stack in `ai/.config/ai`. Shared skills s
 
 ## Langfuse tracing
 
-The `langfuse-observability` plugin (declared in `settings.json`) sends each turn to the self-hosted Langfuse Agent Evals project. It reads `LANGFUSE_*` variables that `zsh/.config/zsh/config` exports from the sops-nix secrets `langfuse-public-key` and `langfuse-secret-key`, so `/plugin configure` is not needed. Hook errors go to `~/.claude/state/langfuse_hook.log`.
+The `langfuse-observability` plugin (declared in `settings.json`) sends each turn to the self-hosted Langfuse Agent Evals project. It reads `LANGFUSE_*` variables that `zsh/.config/zsh/config` exports from the sops-nix secrets `langfuse-public-key` and `langfuse-secret-key`, so `/plugin configure` is not needed. Hook errors go to `~/.claude/state/langfuse_hook.log`. The marketplace points at the `leehosanganson/claude-observability-plugin` fork, pinned to a commit, for the `CC_LANGFUSE_TRACE_NAME` template that names traces by repository, branch, and harness ([upstream PR](https://github.com/langfuse/claude-observability-plugin/pull/126)). Return to `langfuse/Claude-Observability-Plugin` once that PR is released.
 
 ## Output styles
 

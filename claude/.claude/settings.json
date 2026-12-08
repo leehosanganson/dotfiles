@@ -15,7 +15,8 @@
     "langfuse-observability": {
       "source": {
         "source": "github",
-        "repo": "langfuse/Claude-Observability-Plugin"
+        "repo": "leehosanganson/claude-observability-plugin",
+        "ref": "a82332fedf7e8b54311fac17b4ead38b68ffb593"
       }
     }
   },
