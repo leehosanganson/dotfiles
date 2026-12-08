@@ -7,6 +7,7 @@ This file is the index and shared router policy for working principles. Each lea
 The bullets below are short routing summaries only. When a principle applies, read its matching `principle-*` skill in full. Do not treat this index as a second canonical copy.
 
 ### Universal guardrails
+
 Respect the user's stated scope and approval boundaries. Preserve user work. Do not invent evidence or silently override conflicts. Keep shared guidance portable. These guardrails apply across workflows; detailed decision methods live in relevant `principle-*` skills and task playbooks.
 
 - Think before coding and read before writing: `/principle-read-before-writing`.
@@ -20,6 +21,7 @@ Respect the user's stated scope and approval boundaries. Preserve user work. Do 
 - Encode repeated evidence-backed corrections using `/principle-encode-corrections`.
 
 ### Principle routing
+
 Use `/principle-foundational-thinking` for nontrivial state/data shape decisions, `/principle-model-the-domain` for domain modeling, `/principle-minimize-reader-load` for readability and simplicity, `/principle-outcome-oriented-execution` for goals and scope, `/principle-sequence-verifiable-units` for task decomposition, `/principle-safe-concurrency` for parallel work, `/principle-prove-it-works` for verification, `/principle-web-search` for current external facts, `/principle-attack-the-premise` for repeated failed assumptions, and `/principle-encode-corrections` for recurring lessons. Invoke other principle skills by their trigger. Do not load the full catalog by default.
 
 ## Workflow router
@@ -51,7 +53,7 @@ The independently invokable `principle-*` skills are the canonical leaf guidance
 - [`/principle-safe-concurrency`](../../../principle-safe-concurrency/SKILL.md) — isolate shared mutable state before parallel work.
 - [`/principle-scoped-attempts`](../../../principle-scoped-attempts/SKILL.md) — bound repeated failed approaches.
 - [`/principle-simplicity-first`](../../../principle-simplicity-first/SKILL.md) — prefer the smallest clear solution.
-- [`/principle-surgical-changes`](../../../principle-surgical-changes/SKILL.md) — keep edits within the requested outcome.
+- [`/principle-surgical-changes`](../../../principle-surgical-changes/SKILL.md) — keep edits within the requested outcome and mirror the closest precedent change.
 - [`/principle-surface-conflicts`](../../../principle-surface-conflicts/SKILL.md) — resolve conflicting guidance visibly using evidence.
 - [`/principle-sequence-verifiable-units`](../../../principle-sequence-verifiable-units/SKILL.md) — order dependent work into independently verified units.
 - [`/principle-temp-files`](../../../principle-temp-files/SKILL.md) — keep temporary artifacts in approved scratch locations.
