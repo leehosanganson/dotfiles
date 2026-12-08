@@ -32,7 +32,7 @@ When naming a callable skill, use `/skill-name`. Identify a task workflow with t
 
 ### 1. Plan
 
-Learn the code first with `/how` (explain how code works), `/why` (find why code was built), and `/teach` (explain work simply). For a large or unattended job, use `/figure-it-out` to design a custom playbook. Multi-phase and multi-PR work keeps a committed plan file (`Playbook: multi-phase-plan`) and a local decision trail (`/show-me-your-work`), so a later session in any harness can resume from disk.
+Learn the code first with `/how` (explain how code works), `/why` (find why code was built), and `/teach` (explain work simply, or walk through a diff). For a large or unattended job, use `/figure-it-out` to design a custom playbook. Multi-phase and multi-PR work keeps a committed plan file (`Playbook: multi-phase-plan`) and a local decision trail (`/show-me-your-work`), so a later session in any harness can resume from disk.
 
 ### 2. Design
 
@@ -44,7 +44,7 @@ Use `/tdd` to write a failing test and fix the defect, then `/language-best-prac
 
 ### 4. Test
 
-Use `/create-verification-skill` when repeatable real-application checks are needed, and `/swarm` for independent parallel work when appropriate. Assess downstream impact with `/blast-radius`; use `/benchmark-checklist` for performance measurements. Use `/interrogate` to look for gaps and `/code-review-harsh` for a critical review of the change.
+Use `/create-verification-skill` when repeatable real-application checks are needed, and `/delegate` for independent parallel work when appropriate. Assess downstream impact with `/blast-radius`; use `/benchmark-checklist` for performance measurements. Use `/interrogate` to look for gaps and `/code-review` (its skeptical mode) for a critical review of the change.
 
 ### 5. Deploy
 
@@ -69,9 +69,9 @@ The inventory below lists shared invokable skills by capability area, then Autop
 ### Skills
 
 - **Workflow and understanding:** `/autopilot`, `/plan`, `/stage-plan`, `/stage-design`, `/stage-build`, `/stage-test`, `/stage-deploy`, `/project-context`, `/how`, `/why`, `/teach`, `/figure-it-out`, `/show-me-your-work`, `/delegate`, `/self-improvement`.
-- **Design, build, and verification:** `/architect`, `/arena`, `/interrogate`, `/tdd`, `/language-best-practices`, `/deslop`, `/no-comments`, `/create-verification-skill`, `/swarm`, `/blast-radius`, `/benchmark-checklist`.
-- **Review and delivery:** `/code-review`, `/code-review-harsh`, `/fix-issues`, `/make-pr-easy-to-review`, `/raise-pr`, `/babysit`, `/get-pr-comments`, `/fix-merge-conflicts`, `/fix-ci`, `/github-ops`.
-- **Domain and content:** `/frontend-design`, `/content-writer`, `/remember`, `/documentation`, `/ask-me-anything`, `/write-notes`, `/write-report`, `/research`, `/diagnose-issues`, `/gitops-ops`, `/kubernetes-ops`, `/nixos-ops`, `/explain`.
+- **Design, build, and verification:** `/architect`, `/arena`, `/interrogate`, `/tdd`, `/language-best-practices`, `/deslop`, `/no-comments`, `/create-verification-skill`, `/blast-radius`, `/benchmark-checklist`.
+- **Review and delivery:** `/code-review`, `/fix-issues`, `/make-pr-easy-to-review`, `/raise-pr`, `/babysit`, `/get-pr-comments`, `/fix-merge-conflicts`, `/fix-ci`, `/github-ops`.
+- **Domain and content:** `/frontend-design`, `/content-writer`, `/remember`, `/documentation`, `/ask-me-anything`, `/write-notes`, `/write-report`, `/research`, `/diagnose-issues`, `/gitops-ops`, `/kubernetes-ops`, `/nixos-ops`.
 - **Principles:** `/principle` index plus 26 focused skills listed below.
 - **Skill authoring:** `/create-skill`.
 

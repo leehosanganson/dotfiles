@@ -2,7 +2,8 @@
 name: delegate
 description: >-
   Use for multi-step goals when bounded contributor tasks can usefully reduce
-  effort or add independent evidence. The main agent retains lifecycle and stage
+  effort or add independent evidence, including fanning out independent workers
+  for broad exploration or parallel verification. The main agent retains lifecycle and stage
   ownership, tracks concrete todos, integrates work, and verifies the result.
   Skip delegation for single-step tasks, planning-only requests, or work too
   tightly coupled to split.
@@ -29,9 +30,13 @@ The main agent owns the lifecycle and each active stage. Use the current runtime
 7. After each contribution or group completes, return any report that does not follow the card's format, then inspect the actual changes or evidence; never accept a self-report alone. Reconcile conflicts against the task scope and acceptance criteria, integrate in dependency order, and return incomplete or out-of-scope contributions for correction. Verify the integrated outcome: inspect scope and interfaces; run applicable formatting, lint, tests, build/type checks, and cross-task or failure-path checks; confirm documentation and security constraints.
 8. Report the delegation decision and rationale, bounded contributions, chosen model tiers and any escalation with its trigger, observed usage/cost when available, changed areas, reconciled decisions, verification (including skipped checks), acceptance status, any speed/cost tradeoff, and remaining risks. Do not claim completion while required checks are blocked or failing.
 
+### Fan-out for coverage
+
+When independent partitions materially improve coverage or elapsed time, such as broad exploration or parallel verification, state the coverage goal and the partition dimensions first, give each contributor a non-overlapping partition, reconcile inconsistent results, and verify across partitions before reporting coverage. Do not fan out for one bounded task. Only the top-level coordinator dispatches; contributors never fan out further. Never claim a partition was covered when its contributor did not run.
+
 ## Asks You?
 
-No extra approval is needed for bounded, in-scope local contributor tasks. Ask before an external, irreversible, or otherwise gated action unless already authorized.
+No extra approval is needed for bounded, in-scope local contributor tasks. Ask before concurrent work that could mutate shared or external state. Ask before an external, irreversible, or otherwise gated action unless already authorized.
 
 ## Output
 

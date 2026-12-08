@@ -3,7 +3,8 @@ name: code-review
 description: >-
   Review changed code files and record actionable findings in the active coding
   agent's task or todo feature when available. Use after implementation when the
-  user requests a code review or review findings for follow-up. Do not use to
+  user requests a code review, a harsh or skeptical review, or review findings
+  for follow-up. Do not use to
   implement fixes, review unchanged code, or discuss code without a change set;
   use fix-issues to resolve recorded findings.
 ---
@@ -15,3 +16,14 @@ Review every changed file in scope and record actionable findings in the active 
 - Focus on changed files and the user's review priorities. Report findings with enough context to fix them; do not silently broaden the requested scope.
 - Include each finding's actionable location, severity, and enough context to fix it in its task. Do not clear or modify unrelated tasks.
 - If no task feature is available, use the repository's established issue tracker or documented review convention. Do not invent an arbitrary file or artifact; report findings in the response if there is no suitable tracker.
+
+## Skeptical review
+
+Use when the user asks for a harsh, skeptical, or critical review, or a consequential change needs an independent structural critique.
+
+1. Read the complete diff, its contract, callers, and relevant tests. If there is no change, report that there is no review target.
+2. Look for correctness defects, needless abstractions, complexity, duplication, weak boundaries, missing tests, and behavior drift.
+3. Verify each finding against context, distinguish defects from taste, and name a minimal remedy.
+4. Rank findings by severity and impact, with location, evidence, and fix direction. State clearly when no actionable issue is found.
+
+Be demanding, not verbose. Do not invent concerns to sound harsh, and do not implement fixes.

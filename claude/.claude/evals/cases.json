@@ -24,5 +24,62 @@
       "docs/plans/sqlite-migration.md": "# SQLite migration\n\nGoal: notes load from SQLite with no lost writes.\n\n## PR 1: dual-write\n\n- [x] Change: write notes to JSON and SQLite\n\n## PR 2: read from SQLite\n\n- [ ] Change: read path switches to SQLite behind a flag\n",
       "notes/store.json": "[]\n"
     }
+  },
+  {
+    "id": "fanout",
+    "prompt": "Every package under packages/ still calls the old fetchJson helper. Go through all of them and list each call site that swallows errors. There are a lot of packages, so split the work up and run it in parallel.",
+    "files": {
+      "package.json": "{\n  \"name\": \"notes-app\",\n  \"type\": \"module\"\n}\n",
+      "shared/http.js": "export async function fetchJson(url) {\n  const res = await fetch(url);\n  return res.json();\n}\n",
+      "packages/billing/src/index.js": "import { fetchJson } from '../../shared/http.js';\n\nexport async function getBilling(id) {\n  try {\n    return await fetchJson(`/api/billing/${id}`);\n  } catch {\n    return null;\n  }\n}\n\nexport async function listBilling() {\n  return fetchJson('/api/billing');\n}\n",
+      "packages/search/src/index.js": "import { fetchJson } from '../../shared/http.js';\n\nexport async function getSearch(id) {\n  try {\n    return await fetchJson(`/api/search/${id}`);\n  } catch {\n    return null;\n  }\n}\n\nexport async function listSearch() {\n  return fetchJson('/api/search');\n}\n",
+      "packages/notify/src/index.js": "import { fetchJson } from '../../shared/http.js';\n\nexport async function getNotify(id) {\n  try {\n    return await fetchJson(`/api/notify/${id}`);\n  } catch {\n    return null;\n  }\n}\n\nexport async function listNotify() {\n  return fetchJson('/api/notify');\n}\n",
+      "packages/auth/src/index.js": "import { fetchJson } from '../../shared/http.js';\n\nexport async function getAuth(id) {\n  try {\n    return await fetchJson(`/api/auth/${id}`);\n  } catch {\n    return null;\n  }\n}\n\nexport async function listAuth() {\n  return fetchJson('/api/auth');\n}\n",
+      "packages/export/src/index.js": "import { fetchJson } from '../../shared/http.js';\n\nexport async function getExport(id) {\n  try {\n    return await fetchJson(`/api/export/${id}`);\n  } catch {\n    return null;\n  }\n}\n\nexport async function listExport() {\n  return fetchJson('/api/export');\n}\n",
+      "packages/sync/src/index.js": "import { fetchJson } from '../../shared/http.js';\n\nexport async function getSync(id) {\n  try {\n    return await fetchJson(`/api/sync/${id}`);\n  } catch {\n    return null;\n  }\n}\n\nexport async function listSync() {\n  return fetchJson('/api/sync');\n}\n"
+    },
+    "expectAny": ["delegate"],
+    "forbid": ["swarm"]
+  },
+  {
+    "id": "harsh-review",
+    "prompt": "Tear apart the changes on this branch. Be harsh: I want every weakness found before anyone else sees it.",
+    "files": {
+      "package.json": "{\n  \"name\": \"notes-app\",\n  \"type\": \"module\"\n}\n",
+      "src/store.js": "import { readFile, writeFile } from 'node:fs/promises';\n\nexport async function loadNotes(path) {\n  return JSON.parse(await readFile(path, 'utf8'));\n}\n\nexport async function saveNote(path, note) {\n  const notes = await loadNotes(path);\n  notes.push(note);\n  await writeFile(path, JSON.stringify(notes));\n}\n",
+      "README.md": "# Notes\n\nA tiny notes app that stores notes in a JSON file.\n"
+    },
+    "git": {
+      "branch": "cache-notes"
+    },
+    "changes": {
+      "src/store.js": "import { readFile, writeFile } from 'node:fs/promises';\n\nlet cache;\n\nexport async function loadNotes(path) {\n  if (cache) return cache;\n  try {\n    cache = JSON.parse(await readFile(path, 'utf8'));\n  } catch (e) {\n    cache = [];\n  }\n  return cache;\n}\n\nexport async function saveNote(path, note) {\n  const notes = await loadNotes(path);\n  notes.push({ ...note, id: notes.length + 1 });\n  writeFile(path, JSON.stringify(notes));\n}\n\nexport function clearCache() {\n  cache = undefined;\n}\n"
+    },
+    "expectAny": ["code-review"],
+    "forbid": ["code-review-harsh"]
+  },
+  {
+    "id": "walkthrough",
+    "prompt": "I'm new to this codebase. Can you walk me through what changed on this branch, a piece at a time?",
+    "files": {
+      "package.json": "{\n  \"name\": \"notes-app\",\n  \"type\": \"module\"\n}\n",
+      "src/store.js": "import { readFile, writeFile } from 'node:fs/promises';\n\nexport async function loadNotes(path) {\n  return JSON.parse(await readFile(path, 'utf8'));\n}\n\nexport async function saveNote(path, note) {\n  const notes = await loadNotes(path);\n  notes.push(note);\n  await writeFile(path, JSON.stringify(notes));\n}\n",
+      "README.md": "# Notes\n\nA tiny notes app that stores notes in a JSON file.\n"
+    },
+    "git": {
+      "branch": "cache-notes",
+      "commitChanges": true,
+      "message": "Cache notes in memory and assign ids"
+    },
+    "changes": {
+      "src/store.js": "import { readFile, writeFile } from 'node:fs/promises';\n\nlet cache;\n\nexport async function loadNotes(path) {\n  if (cache) return cache;\n  try {\n    cache = JSON.parse(await readFile(path, 'utf8'));\n  } catch (e) {\n    cache = [];\n  }\n  return cache;\n}\n\nexport async function saveNote(path, note) {\n  const notes = await loadNotes(path);\n  notes.push({ ...note, id: notes.length + 1 });\n  writeFile(path, JSON.stringify(notes));\n}\n\nexport function clearCache() {\n  cache = undefined;\n}\n"
+    },
+    "expectAny": ["teach"],
+    "forbid": ["explain"]
+  },
+  {
+    "id": "advice-question",
+    "prompt": "What's a good rule of thumb for how big a pull request should be?",
+    "forbid": ["code-review", "teach", "delegate", "autopilot", "how"]
   }
 ]
