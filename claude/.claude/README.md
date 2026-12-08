@@ -10,6 +10,10 @@ The `langfuse-observability` plugin (declared in `settings.json`) sends each tur
 
 `output-styles/eli5.md` is the Claude Code copy of the shared `ai/.config/ai/output-styles/eli5.md`, selected by `outputStyle` in `settings.json`. It adds Claude frontmatter (`keep-coding-instructions: true`, so the style is appended like Pi's instead of replacing the coding prompt), which the shared file cannot carry because Pi injects it verbatim. Keep the body in sync with the shared file. Switch styles with `/config`.
 
+## Language servers
+
+Code intelligence plugins give Claude Code the LSP tool (definitions, references, symbols). `gopls-lsp` and `pyright-lsp` come from the official marketplace. `nixd-lsp` and `yaml-lsp` have no official plugin, so `claude/marketplace` declares them as a local marketplace. The plugins only start servers; `gopls`, `pyright`, `nixd` and `yaml-language-server` are installed by `nix-config` (`modules/home/core/neovim.nix`).
+
 ## Supervisor check
 
 `Playbook: supervisor-check` needs a wake mechanism. In Claude Code:

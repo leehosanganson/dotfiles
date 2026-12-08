@@ -9,7 +9,11 @@
   "model": "opus",
   "outputStyle": "eli5",
   "enabledPlugins": {
-    "langfuse-observability@langfuse-observability": true
+    "langfuse-observability@langfuse-observability": true,
+    "nixd-lsp@dotfiles": true,
+    "yaml-lsp@dotfiles": true,
+    "gopls-lsp@claude-plugins-official": true,
+    "pyright-lsp@claude-plugins-official": true
   },
   "extraKnownMarketplaces": {
     "langfuse-observability": {
@@ -17,6 +21,12 @@
         "source": "github",
         "repo": "leehosanganson/claude-observability-plugin",
         "ref": "bff4042837181985ef69fde4b801707b77277318"
+      }
+    },
+    "dotfiles": {
+      "source": {
+        "source": "directory",
+        "path": "/home/ansonlee/dotfiles/claude/marketplace"
       }
     }
   },

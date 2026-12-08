@@ -1,0 +1,41 @@
+{
+  "name": "dotfiles",
+  "description": "Local Claude Code plugins from these dotfiles",
+  "owner": {
+    "name": "dotfiles"
+  },
+  "plugins": [
+    {
+      "name": "nixd-lsp",
+      "description": "Nix language server (nixd) for code intelligence",
+      "version": "1.0.0",
+      "source": "./",
+      "strict": false,
+      "lspServers": {
+        "nixd": {
+          "command": "nixd",
+          "extensionToLanguage": {
+            ".nix": "nix"
+          }
+        }
+      }
+    },
+    {
+      "name": "yaml-lsp",
+      "description": "YAML language server for code intelligence",
+      "version": "1.0.0",
+      "source": "./",
+      "strict": false,
+      "lspServers": {
+        "yaml-language-server": {
+          "command": "yaml-language-server",
+          "args": ["--stdio"],
+          "extensionToLanguage": {
+            ".yaml": "yaml",
+            ".yml": "yaml"
+          }
+        }
+      }
+    }
+  ]
+}
