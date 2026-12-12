@@ -45,24 +45,12 @@
           },
           "input": ["text", "image"],
           "contextWindow": 200000,
-          "maxTokens": 16384
-        },
-        {
-          "id": "chatgpt/gpt-6.1-sol",
-          "name": "chatgpt/gpt-6.1-sol",
-          "reasoning": true,
-          "thinkingLevelMap": {
-            "off": null,
-            "minimal": null,
-            "low": "low",
-            "medium": "medium",
-            "high": null,
-            "xhigh": null,
-            "max": null
-          },
-          "input": ["text", "image"],
-          "contextWindow": 200000,
-          "maxTokens": 16384
+          "maxTokens": 16384,
+          "compat": {
+            "promptCacheKeyMode": "enabled",
+            "sendSessionAffinityHeaders": true,
+            "sessionAffinityFormat": "openai"
+          }
         },
         {
           "id": "chatgpt/gpt-6-astra",
@@ -79,7 +67,34 @@
           },
           "input": ["text"],
           "contextWindow": 200000,
-          "maxTokens": 16384
+          "maxTokens": 16384,
+          "compat": {
+            "promptCacheKeyMode": "enabled",
+            "sendSessionAffinityHeaders": true,
+            "sessionAffinityFormat": "openai"
+          }
+        },
+        {
+          "id": "chatgpt/gpt-6.3-astra",
+          "name": "chatgpt/gpt-6.3-astra",
+          "reasoning": true,
+          "thinkingLevelMap": {
+            "off": null,
+            "minimal": null,
+            "low": "low",
+            "medium": "medium",
+            "high": null,
+            "xhigh": null,
+            "max": null
+          },
+          "input": ["text", "image"],
+          "contextWindow": 200000,
+          "maxTokens": 16384,
+          "compat": {
+            "promptCacheKeyMode": "enabled",
+            "sendSessionAffinityHeaders": true,
+            "sessionAffinityFormat": "openai"
+          }
         },
         {
           "id": "unsloth/qwen-3.8",

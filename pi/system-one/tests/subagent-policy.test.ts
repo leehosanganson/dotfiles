@@ -19,11 +19,11 @@ const launch = (): Record<string, unknown> => ({ agent: "worker", task: "Read an
 describe("Jev subagent routing policy", () => {
   it("prioritizes ChatGPT models before OpenRouter fallbacks", () => {
     assert.deepEqual(WORKER_MODEL_PRIORITY.slice(0, 2), [
-      "litellm/chatgpt/gpt-6.1-sol",
+      "litellm/chatgpt/gpt-6.3-astra",
       "litellm/chatgpt/gpt-6-luna",
         ]);
     assert.deepEqual(PLANNER_MODEL_PRIORITY, [
-      "litellm/chatgpt/gpt-6.1-sol",
+      "litellm/chatgpt/gpt-6.3-astra",
           "litellm/chatgpt/gpt-6-luna",
       "litellm/openrouter/gpt-6-luna",
       "litellm/openrouter/deepseek-v4-flash",
@@ -39,11 +39,11 @@ describe("Jev subagent routing policy", () => {
       new Set([model]),
     );
 
-    assert.deepEqual(route(0.2, "litellm/chatgpt/gpt-6.1-sol"), {
-      kind: "worker", model: "litellm/chatgpt/gpt-6.1-sol", thinking: "low",
+    assert.deepEqual(route(0.2, "litellm/chatgpt/gpt-6.3-astra"), {
+      kind: "worker", model: "litellm/chatgpt/gpt-6.3-astra", thinking: "low",
     });
-    assert.deepEqual(route(0.5, "litellm/chatgpt/gpt-6.1-sol"), {
-      kind: "worker", model: "litellm/chatgpt/gpt-6.1-sol", thinking: "medium",
+    assert.deepEqual(route(0.5, "litellm/chatgpt/gpt-6.3-astra"), {
+      kind: "worker", model: "litellm/chatgpt/gpt-6.3-astra", thinking: "medium",
     });
     assert.deepEqual(route(0.2, "litellm/chatgpt/gpt-6-luna"), {
       kind: "worker", model: "litellm/chatgpt/gpt-6-luna", thinking: "medium",
@@ -81,12 +81,12 @@ describe("Jev subagent routing policy", () => {
     if (result.kind !== "planner") return;
     assert.equal(result.model, PLANNER_MODEL);
     assert.equal(result.thinking, "medium");
-    assert.equal(result.model, "litellm/chatgpt/gpt-6.1-sol");
+    assert.equal(result.model, "litellm/chatgpt/gpt-6.3-astra");
     const fallback = decideSubagentPolicy(
       launch(),
       { ...lowRiskAnswers, risk: { type: "score", score: RISK_THRESHOLD, confidence: 0.95 } },
       false,
-      new Set([...healthyModels].filter((model) => model !== "litellm/chatgpt/gpt-6.1-sol")),
+      new Set([...healthyModels].filter((model) => model !== "litellm/chatgpt/gpt-6.3-astra")),
     );
     assert.equal(fallback.kind, "planner");
     if (fallback.kind === "planner") assert.equal(fallback.model, "litellm/chatgpt/gpt-6-luna");

@@ -9,13 +9,13 @@ const models = JSON.parse(
   readFileSync(new URL("../.pi/agent/models.json", import.meta.url), "utf8"),
 );
 
-const astra = "chatgpt/gpt-6-astra";
-
-test("Astra is registered and selectable by main and child sessions", () => {
-  assert.ok(models.providers.litellm.models.some(({ id }) => id === astra));
-  assert.ok(settings.enabledModels.includes(astra));
-  assert.ok(settings.subagents.modelScope.allow.includes(`litellm/${astra}`));
-});
+for (const astra of ["chatgpt/gpt-6-astra", "chatgpt/gpt-6.3-astra"]) {
+  test(`${astra} is registered and selectable by main and child sessions`, () => {
+    assert.ok(models.providers.litellm.models.some(({ id }) => id === astra));
+    assert.ok(settings.enabledModels.includes(astra));
+    assert.ok(settings.subagents.modelScope.allow.includes(`litellm/${astra}`));
+  });
+}
 
 test("default and preferred child models remain registered and in scope", () => {
   const registered = new Set(
@@ -29,5 +29,14 @@ test("default and preferred child models remain registered and in scope", () => 
       assert.ok(registered.has(model), `${model} must be registered`);
       assert.ok(settings.subagents.modelScope.allow.includes(model), `${model} must be allowed`);
     }
+  }
+});
+
+test("ChatGPT models behind LiteLLM send prompt cache routing so the cache can hit", () => {
+  const chatgpt = models.providers.litellm.models.filter(({ id }) => id.startsWith("chatgpt/"));
+  assert.ok(chatgpt.length > 0);
+  for (const { id, compat } of chatgpt) {
+    assert.equal(compat?.promptCacheKeyMode, "enabled", `${id} must send prompt_cache_key`);
+    assert.equal(compat?.sendSessionAffinityHeaders, true, `${id} must send session affinity`);
   }
 });

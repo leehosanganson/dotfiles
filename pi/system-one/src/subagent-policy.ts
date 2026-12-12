@@ -1,5 +1,5 @@
 export const WORKER_MODEL_PRIORITY = [
-  "litellm/chatgpt/gpt-6.1-sol",
+  "litellm/chatgpt/gpt-6.3-astra",
   "litellm/chatgpt/gpt-6-luna",
   "litellm/openrouter/gpt-6-luna",
   "litellm/openrouter/deepseek-v4-flash",
@@ -7,7 +7,7 @@ export const WORKER_MODEL_PRIORITY = [
 ] as const;
 
 export const PLANNER_MODEL_PRIORITY = [
-  "litellm/chatgpt/gpt-6.1-sol",
+  "litellm/chatgpt/gpt-6.3-astra",
   "litellm/chatgpt/gpt-6-luna",
   "litellm/openrouter/gpt-6-luna",
   "litellm/openrouter/deepseek-v4-flash",
@@ -91,7 +91,7 @@ function thinkingForModel(
   riskScore: number,
 ): "low" | "medium" | undefined {
   if (model.endsWith("/gpt-6-luna")) return "medium";
-  if (model.endsWith("/gpt-6.1-sol"))
+  if (model.endsWith("/gpt-6.3-astra"))
     return riskScore < 0.4 ? "low" : "medium";
   return undefined;
 }

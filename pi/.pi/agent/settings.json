@@ -5,15 +5,15 @@
   "theme": "dark",
   "hideThinkingBlock": true,
   "defaultProvider": "litellm",
-  "defaultModel": "chatgpt/gpt-6.1-sol",
+  "defaultModel": "chatgpt/gpt-6.3-astra",
   "defaultThinkingLevel": "medium",
   "enabledModels": [
     "litellm/quota/chatgpt/gpt-6-luna",
     "openrouter/deepseek-v4-flash",
     "openrouter/gpt-6-luna",
     "chatgpt/gpt-6-luna",
-    "chatgpt/gpt-6.1-sol",
     "chatgpt/gpt-6-astra",
+    "chatgpt/gpt-6.3-astra",
     "unsloth/qwen-3.8"
   ],
   "defaultTools": ["+codemode", "+system_one"],
@@ -52,8 +52,8 @@
         "litellm/openrouter/gpt-6-luna",
         "litellm/openrouter/deepseek-v4-flash",
         "litellm/chatgpt/gpt-6-luna",
-        "litellm/chatgpt/gpt-6.1-sol",
         "litellm/chatgpt/gpt-6-astra",
+        "litellm/chatgpt/gpt-6.3-astra",
         "litellm/unsloth/qwen-3.8"
       ]
     },
@@ -70,7 +70,7 @@
       ],
       "worker": [
         {
-          "model": "litellm/chatgpt/gpt-6.1-sol",
+          "model": "litellm/chatgpt/gpt-6.3-astra",
           "levels": ["low", "medium"]
         },
         {
@@ -84,7 +84,7 @@
       ],
       "planner": [
         {
-          "model": "litellm/chatgpt/gpt-6.1-sol",
+          "model": "litellm/chatgpt/gpt-6.3-astra",
           "levels": ["medium"]
         },
         {
@@ -98,7 +98,7 @@
       ],
       "evaluator": [
         {
-          "model": "litellm/chatgpt/gpt-6.1-sol",
+          "model": "litellm/chatgpt/gpt-6.3-astra",
           "levels": ["medium"]
         },
         {
@@ -134,7 +134,7 @@
         ]
       },
       "visual-reviewer": {
-        "model": "litellm/chatgpt/gpt-6.1-sol",
+        "model": "litellm/chatgpt/gpt-6.3-astra",
         "thinking": "medium",
         "tools": ["read"],
         "systemPromptMode": "replace",

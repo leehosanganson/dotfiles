@@ -27,7 +27,7 @@ test("Pi gives the visual reviewer an in-scope image model and isolated read-onl
   assert.equal(reviewer.inheritProjectContext, false);
   assert.equal(reviewer.inheritSkills, false);
   assert.equal(reviewer.acceptanceRole, "read-only");
-  assert.equal(reviewer.model, "litellm/chatgpt/gpt-6.1-sol");
+  assert.equal(reviewer.model, "litellm/chatgpt/gpt-6.3-astra");
   assert.equal(reviewer.thinking, "medium");
   assert.ok(settings.subagents.modelScope.allow.includes(reviewer.model));
   const model = models.providers.litellm.models.find(({ id }) => `litellm/${id}` === reviewer.model);
