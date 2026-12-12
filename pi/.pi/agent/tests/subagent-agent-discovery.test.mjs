@@ -75,3 +75,29 @@ test("Pi user agent discovery includes worker, explorer, and evaluator", () => {
     rmSync(tempAgentDirectory, { recursive: true, force: true });
   }
 });
+
+test("worker gets a short list of implementation skills that all resolve", async () => {
+  const { resolveSkills, clearSkillCache } = await import(
+    "../npm/node_modules/pi-subagents/src/agents/skills.js"
+  );
+  const settings = JSON.parse(
+    readFileSync(join(agentDirectory, "settings.json"), "utf8"),
+  );
+  const { skills, inheritSkills } = settings.subagents.agentOverrides.worker;
+  assert.ok(skills.includes("tdd") && skills.includes("documentation"));
+  assert.notEqual(inheritSkills, true, "the full catalog costs every worker call");
+  const previousAgentDirectory = process.env.PI_CODING_AGENT_DIR;
+  const project = mkdtempSync(join(tmpdir(), "pi-worker-skills-"));
+  try {
+    process.env.PI_CODING_AGENT_DIR = agentDirectory;
+    clearSkillCache();
+    const { resolved, missing } = resolveSkills(skills, project);
+    assert.deepEqual(missing, []);
+    assert.deepEqual(resolved.map(({ name }) => name), skills);
+  } finally {
+    if (previousAgentDirectory === undefined) delete process.env.PI_CODING_AGENT_DIR;
+    else process.env.PI_CODING_AGENT_DIR = previousAgentDirectory;
+    clearSkillCache();
+    rmSync(project, { recursive: true, force: true });
+  }
+});

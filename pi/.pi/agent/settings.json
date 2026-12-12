@@ -57,60 +57,6 @@
         "litellm/unsloth/qwen-3.8"
       ]
     },
-    "modelEffort": {
-      "explorer": [
-        {
-          "model": "litellm/chatgpt/gpt-6-luna",
-          "levels": ["medium", "high"]
-        },
-        {
-          "model": "litellm/openrouter/gpt-6-luna",
-          "levels": ["medium", "high"]
-        }
-      ],
-      "worker": [
-        {
-          "model": "litellm/chatgpt/gpt-6.3-astra",
-          "levels": ["low", "medium"]
-        },
-        {
-          "model": "litellm/chatgpt/gpt-6-luna",
-          "levels": ["medium", "high"]
-        },
-        {
-          "model": "litellm/openrouter/gpt-6-luna",
-          "levels": ["medium", "high"]
-        }
-      ],
-      "planner": [
-        {
-          "model": "litellm/chatgpt/gpt-6.3-astra",
-          "levels": ["medium"]
-        },
-        {
-          "model": "litellm/chatgpt/gpt-6-luna",
-          "levels": ["medium", "high"]
-        },
-        {
-          "model": "litellm/openrouter/gpt-6-luna",
-          "levels": ["medium", "high"]
-        }
-      ],
-      "evaluator": [
-        {
-          "model": "litellm/chatgpt/gpt-6.3-astra",
-          "levels": ["medium"]
-        },
-        {
-          "model": "litellm/chatgpt/gpt-6-luna",
-          "levels": ["medium", "high"]
-        },
-        {
-          "model": "litellm/openrouter/gpt-6-luna",
-          "levels": ["medium", "high"]
-        }
-      ]
-    },
     "agentOverrides": {
       "explorer": {
         "model": "litellm/chatgpt/gpt-6-luna",
@@ -121,7 +67,14 @@
         ]
       },
       "worker": {
-        "model": "inherit"
+        "model": "inherit",
+        "skills": [
+          "tdd",
+          "documentation",
+          "language-best-practices",
+          "principle-surgical-changes",
+          "principle-test-behavior"
+        ]
       },
       "planner": {
         "model": "inherit",

@@ -24,12 +24,12 @@ test("default and preferred child models remain registered and in scope", () => 
   const defaultModel = `${settings.defaultProvider}/${settings.defaultModel}`;
   assert.ok(registered.has(defaultModel));
   assert.ok(settings.enabledModels.includes(settings.defaultModel));
-  for (const entries of Object.values(settings.subagents.modelEffort)) {
-    for (const { model } of entries) {
-      assert.ok(registered.has(model), `${model} must be registered`);
-      assert.ok(settings.subagents.modelScope.allow.includes(model), `${model} must be allowed`);
-    }
+  for (const [role, { model, disabled }] of Object.entries(settings.subagents.agentOverrides)) {
+    if (disabled || model === undefined || model === "inherit") continue;
+    assert.ok(registered.has(model), `${role}: ${model} must be registered`);
+    assert.ok(settings.subagents.modelScope.allow.includes(model), `${role}: ${model} must be allowed`);
   }
+  assert.equal(settings.subagents.modelEffort, undefined, "nothing reads modelEffort; route with agentOverrides");
 });
 
 test("ChatGPT models behind LiteLLM send prompt cache routing so the cache can hit", () => {
