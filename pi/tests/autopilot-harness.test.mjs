@@ -473,6 +473,7 @@ test("accepts one explicit evaluator verdict in the outcome, result, or verdict 
     "## Result\n\n**success** — No actionable findings.",
     "## Result\nDone.\n\n## Risks\nNone.\n\n**Verdict: success**",
     "Verdict: success",
+    "**Verdict**: success",
     "## Result\n\nDone — **success**. No actionable findings.",
     "## Result\n\n**Done — success.** No actionable findings.",
   ]) assert.equal(verdictCheck(text), true, text);
@@ -789,19 +790,35 @@ test("summary groups by case and setup, lists runs, shows cache hits, and bounds
   assert.match(regraded, /^bug \(case c0ffee0, pi 1\.6\.1, config abcdef1, grader ba98765\): 1\/1 /m);
 });
 
-test("summary CLI skips run directories that never produced a session", (t) => {
+test("summary CLI skips run directories that never produced a session or a saved grade", (t) => {
   const dir = prepare("plan-only");
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const result = spawnSync(process.execPath, [new URL("./autopilot-harness.mjs", import.meta.url).pathname, "summary", dir],
     { encoding: "utf8", timeout: 15_000 });
   assert.equal(result.status, 0, result.stderr);
   assert.match(result.stdout, /^SKIP .*: no parent\.jsonl/m);
+  // A run still in progress has a session but no saved grade; it must not count as a failure.
   writeFileSync(join(dir, "parent.jsonl"), JSON.stringify({ id: "a", parentId: null }));
-  rmSync(join(dir, "repo", ".git"), { recursive: true });
-  const broken = spawnSync(process.execPath, [new URL("./autopilot-harness.mjs", import.meta.url).pathname, "summary", dir],
+  const running = spawnSync(process.execPath, [new URL("./autopilot-harness.mjs", import.meta.url).pathname, "summary", dir],
     { encoding: "utf8", timeout: 15_000 });
-  assert.equal(broken.status, 0, broken.stderr);
-  assert.match(broken.stdout, /^SKIP .*: cannot grade: git [a-z-]+ failed/m);
+  assert.equal(running.status, 0, running.stderr);
+  assert.match(running.stdout, /^SKIP .*: no grade\.json \(still running or interrupted/m);
+  assert.doesNotMatch(running.stdout, /^plan-only /m);
+});
+
+test("a recovered provider error does not turn a real failure into infra", (t) => {
+  const dir = prepare("plan-only");
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const { prompt } = JSON.parse(readFileSync(join(dir, "run.json"), "utf8"));
+  const parent = trace();
+  parent.message({ role: "user", content: prompt });
+  parent.message({ role: "assistant", model: "astra", stopReason: "error", errorMessage: "503 Service Unavailable", content: [] });
+  parent.message({ role: "assistant", model: "astra", content: [] });
+  writeFileSync(join(dir, "parent.jsonl"), chain(parent.entries));
+  assert.equal(gradeRun(dir).status, "fail");
+  parent.message({ role: "assistant", model: "astra", stopReason: "error", errorMessage: "503 Service Unavailable", content: [] });
+  writeFileSync(join(dir, "parent.jsonl"), chain(parent.entries));
+  assert.equal(gradeRun(dir).status, "infra");
 });
 
 test("check names use the right article for each role", () => {

@@ -122,7 +122,7 @@ function verdict(final) {
   const found = new Set([
     ...[
       new RegExp(`^###\\s*Outcome\\s*\\n\\s*\\*\\*${word}`, "gim"),
-      new RegExp(`\\bVerdict\\s*:?\\s*\\*{0,2}\\s*${word}`, "gi"),
+      new RegExp(`\\bVerdict\\*{0,2}\\s*:?\\s*\\*{0,2}\\s*${word}`, "gi"),
     ].flatMap((pattern) => [...prose.matchAll(pattern)].map((match) => match[1])),
     ...resultLines.flatMap((line) => [...line.matchAll(/\*\*([^*]+)\*\*/g)])
       .flatMap(([, bold]) => [...bold.matchAll(new RegExp(`\\b${word}`, "gi"))].map((match) => match[1])),
@@ -410,8 +410,9 @@ export function gradeRun(target) {
   });
   const traces = [entries, ...children];
   // A provider or network failure explains a failed run without blaming the agent.
-  const infra = traces.flat().map(({ message }) => message).filter((message) => message?.role === "assistant" &&
-    message.stopReason === "error" && infraError.test(message.errorMessage ?? ""))
+  // Only a trace that ends on the error counts; a recovered error does not explain a later failure.
+  const infra = traces.map((trace) => trace.map(({ message }) => message).filter((message) => message?.role === "assistant").at(-1))
+    .filter((message) => message?.stopReason === "error" && infraError.test(message.errorMessage ?? ""))
     .map(({ model, errorMessage }) => `INFRA ${model ?? "unknown model"}: ${errorMessage.split("\n")[0]}`);
   const status = checks.every(({ ok }) => ok) ? "pass" : infra.length ? "infra" : "fail";
   return { name, caseVersion, grader: graderVersion, setup, status, checks, notes: [...infra, ...notes], usage: summarizeUsage(traces) };
@@ -492,7 +493,9 @@ function loadResult(target) {
   const saved = join(dir, "grade.json");
   let result;
   try {
-    result = existsSync(saved) ? JSON.parse(readFileSync(saved, "utf8")) : gradeRun(dir);
+    // Without a saved grade the run is still going or was cut off; grading it now would count a partial trace.
+    if (!existsSync(saved)) return { skip: "no grade.json (still running or interrupted; run grade on it to include it)" };
+    result = JSON.parse(readFileSync(saved, "utf8"));
   } catch (error) {
     return { skip: `cannot grade: ${error.message.split("\n")[0]}` };
   }
