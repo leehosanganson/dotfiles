@@ -42,6 +42,13 @@ Drafting does not authorize publishing. After drafting:
    the user.
 4. Publish only the approved content and record each published URL in
    `published.md` in the session directory.
+5. For each published LinkedIn post, add it to the portfolio site's activity
+   feed, since LinkedIn has no public feed the site can read. Append
+   `{"title": "...", "url": "...", "date": "YYYY-MM-DD"}` to
+   `src/data/linkedin.json` in the `leehosanganson/portfolio` repository; use a
+   short title from the post's opening line. Medium posts need no entry; the
+   site reads the Medium feed. Show the diff and get the user's approval before
+   committing or pushing; the daily site build picks it up after it merges.
 
 Never publish or schedule without explicit approval. Reuse the existing session
 directory for the same topic rather than creating duplicates.
