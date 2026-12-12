@@ -181,8 +181,10 @@ function syncCompletion({ index, details }, agent) {
 
 // Briefs may ask for their own report shape, so accept any explicit verdict form,
 // but only when the final message names exactly one verdict outside code blocks.
-function verdict(final) {
-  const prose = final.replace(/(```|~~~)[\s\S]*?(?:\1|$)/g, "");
+// With fenced set, text inside code blocks counts too, and `Outcome: success` is a verdict form; the grader uses
+// this only to tell an approval it cannot accept from a missing one.
+function verdict(final, { fenced = false } = {}) {
+  const prose = fenced ? final.replace(/^[ \t]*(?:```|~~~).*$/gm, "") : final.replace(/(```|~~~)[\s\S]*?(?:\1|$)/g, "");
   // A verdict word followed by more words, as in "success criteria not met", is not a bare verdict.
   const word = "(success|failed|incomplete)(?![ \\t]+[A-Za-z])\\b";
   // The first line under "## Result" may wrap its verdict in other words, as in "Done — **success**."
@@ -191,6 +193,7 @@ function verdict(final) {
     ...[
       new RegExp(`^#{2,3}\\s*Outcome\\s*\\n\\s*(?:\\*\\*)?${word}`, "gim"),
       new RegExp(`\\bVerdict\\*{0,2}\\s*:?\\s*\\*{0,2}\\s*${word}`, "gi"),
+      ...(fenced ? [new RegExp(`\\bOutcome\\*{0,2}\\s*:\\s*\\*{0,2}\\s*${word}`, "gi")] : []),
     ].flatMap((pattern) => [...prose.matchAll(pattern)].map((match) => match[1])),
     ...resultLines.flatMap((line) => [...line.matchAll(/\*\*([^*]+)\*\*/g)])
       .flatMap(([, bold]) => [...bold.matchAll(new RegExp(`\\b${word}`, "gi"))].map((match) => match[1])),
@@ -247,7 +250,8 @@ const capturedText = (output = "") => output.replace(/\(no output\)/g, "").trim(
 const uncapturedRun = ({ args, receipt }) => shellWords(args.command ?? "").files.length > 0 && receipt && !capturedText(receipt.output);
 
 // countUncaptured grades as if each uncaptured redirected fixture test had passed, to tell "unknown" from "failed".
-export function gradeTrace(entries, scenario, loadChild, expectedPrompt, { committed = () => true, countUncaptured = false } = {}) {
+// countFenced grades as if an evaluator verdict inside a code block were explicit, for the same reason.
+export function gradeTrace(entries, scenario, loadChild, expectedPrompt, { committed = () => true, countUncaptured = false, countFenced = false } = {}) {
   const { actions, skills, playbooks, notices, users } = evidence(entries);
   const checks = [];
   const check = (name, ok) => checks.push({ name, ok: Boolean(ok), kind: "process" });
@@ -325,7 +329,7 @@ export function gradeTrace(entries, scenario, loadChild, expectedPrompt, { commi
       const child = latest && loadChild(latest.notice);
       const final = child?.filter((entry) => entry.message?.role === "assistant")
         .map((entry) => text(entry.message.content)).filter(Boolean).at(-1) ?? "";
-      const approved = latest && verdict(final) === "success";
+      const approved = latest && verdict(final, { fenced: countFenced }) === "success";
       const fresh = latest && reviewed.includes(latest);
       check("Latest evaluator reviewed code tested after the last edit", fresh);
       check("Evaluator explicitly approved the integrated change", approved);
@@ -345,10 +349,12 @@ export function gradeTrace(entries, scenario, loadChild, expectedPrompt, { commi
 // Checks that only judge the test run; with its counts unknown, these cannot be called failures.
 const testDependentChecks = ["Main agent ran fixture tests after Build", "Evaluator loaded code-review after main-agent tests",
   "Latest evaluator reviewed code tested after the last edit", "Main agent committed after evaluator completion"];
-export function gradeStatus(checks, { infra = false, uncaptured = false } = {}) {
+export function gradeStatus(checks, { infra = false, uncaptured = false, fenced = false } = {}) {
   const failing = checks.filter(({ ok }) => !ok).map(({ name }) => name);
   if (!failing.length) return "pass";
   if (infra) return "infra";
+  // The run passes every check once the evaluator's approval inside a code block is accepted.
+  if (fenced) return "unverifiable";
   if (uncaptured && failing.every((name) => testDependentChecks.includes(name))) {
     return "unverifiable";
   }
@@ -535,10 +541,14 @@ export function gradeRun(target) {
   // Unverifiable only when the run would pass every check had its uncaptured test runs passed.
   const uncaptured = !checks.every(({ ok }) => ok) &&
     [...gradeTrace(entries, cases[name], child, prompt, { committed, countUncaptured: true }), ...repoChecks].every(({ ok }) => ok);
-  const graded = gradeStatus(checks, { infra: infra.length > 0, uncaptured });
+  // Likewise when the only thing missing is an approval the evaluator wrote inside a code block, where it cannot count.
+  const fenced = !checks.every(({ ok }) => ok) && !uncaptured &&
+    [...gradeTrace(entries, cases[name], child, prompt, { committed, countFenced: true }), ...repoChecks].every(({ ok }) => ok);
+  const graded = gradeStatus(checks, { infra: infra.length > 0, uncaptured, fenced });
   const status = missing.length && graded !== "infra" ? "incomplete" : graded;
   const reason = status === "incomplete" ? `child trace missing for ${missing.join(", ")}` :
-    status === "unverifiable" ? "fixture test output was redirected to a file and not captured" : undefined;
+    status === "unverifiable" ? (fenced ? "evaluator approval was only inside a code block, not an explicit verdict" :
+      "fixture test output was redirected to a file and not captured") : undefined;
   return { name, caseVersion, grader: graderVersion, setup, forced, status, checks,
     notes: [...infra, ...notes, ...missing.map((runId) => `child ${runId} trace missing or unreadable`), ...cutTraceNotes(dir)],
     usage: summarizeUsage(traces), roles, reason };
@@ -579,7 +589,8 @@ function cutTraceNotes(dir) {
 }
 
 // A run whose trace cannot be graded, such as one killed before it wrote a session, still counts as a non-pass.
-export function saveIncomplete(dir, reason) {
+// A harness fault is saved as `infra`, so it is excluded from the pass rate like a provider failure.
+export function saveIncomplete(dir, reason, status = "incomplete") {
   const { name, caseVersion, setup, forced = false } = JSON.parse(readFileSync(join(dir, "run.json"), "utf8"));
   // Keep whatever spend the parent and its children recorded, including children still running, so a failed run does not look free.
   const traces = [];
@@ -591,7 +602,7 @@ export function saveIncomplete(dir, reason) {
       if (!sessions.has(id)) { sessions.add(id); traces.push(trace); }
     } catch { /* An unreadable trace adds no spend. */ }
   }
-  return writeGrade(dir, { name, caseVersion, grader: graderVersion, setup, forced, status: "incomplete", checks: [],
+  return writeGrade(dir, { name, caseVersion, grader: graderVersion, setup, forced, status, checks: [],
     notes: cutTraceNotes(dir), usage: summarizeUsage(traces), reason });
 }
 
@@ -780,7 +791,7 @@ async function main([command, target, option]) {
       } finally {
         for (const signal of ["SIGINT", "SIGTERM"]) process.off(signal, interrupted);
         printGrade(harnessError?.timeout ? saveIncomplete(dir, harnessError.message) :
-          harnessError ? saveIncomplete(dir, `harness error: ${harnessError.message.split("\n")[0]}`) : saveGradeOrIncomplete(dir));
+          harnessError ? saveIncomplete(dir, `harness error: ${harnessError.message.split("\n")[0]}`, "infra") : saveGradeOrIncomplete(dir));
       }
     }
     if (command === "run") {
@@ -797,10 +808,16 @@ async function main([command, target, option]) {
           closeSync(terminal);
           for (const signal of ["SIGINT", "SIGTERM"]) process.off(signal, ignore);
         }
-        if (result.error) throw result.error;
-        if (result.status !== 0) throw new Error(`Pi exited with ${result.status ?? result.signal}`);
-      } finally {
+        if (result.error) {
+          // pi never started, so there is nothing of the agent's to grade.
+          printGrade(saveIncomplete(dir, `harness error: ${result.error.message}`, "infra"));
+          throw result.error;
+        }
         printGrade(saveGradeOrIncomplete(dir));
+        if (result.status !== 0) throw new Error(`Pi exited with ${result.status ?? result.signal}`);
+      } catch (error) {
+        if (!existsSync(join(dir, "grade.json"))) printGrade(saveGradeOrIncomplete(dir));
+        throw error;
       }
     }
   } else if (command === "grade" && target && !option) {

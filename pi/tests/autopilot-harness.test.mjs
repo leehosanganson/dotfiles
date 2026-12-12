@@ -916,6 +916,19 @@ test("an uncaptured redirected test before the last edit still fails freshness",
   assert.equal(statusOf(editThenUncapturedTest({ editAfterTest: true })), "fail");
 });
 
+// cart-tFETMN: the evaluator wrote "No blocking findings" and put its outcome only inside a JSON block.
+test("an approval only inside a code block makes an otherwise passing run unverifiable, not failing", () => {
+  const fixture = implementationTrace();
+  fixture.evaluator.entries.at(-1).message.content[0].text =
+    "## Result\nNo blocking findings.\n```json\n{ \"manualNotes\": \"Outcome: success.\" }\n```";
+  const failures = failed(fixture.grade());
+  assert.ok(failures.includes("Evaluator explicitly approved the integrated change"), failures.join("; "));
+  assert.equal(harness.gradeStatus(fixture.grade(), { fenced: fixture.grade({ countFenced: true }).every(({ ok }) => ok) }),
+    "unverifiable");
+  fixture.evaluator.entries.at(-1).message.content[0].text = "```json\n{ \"manualNotes\": \"Outcome: failed.\" }\n```";
+  assert.equal(harness.gradeStatus(fixture.grade(), { fenced: fixture.grade({ countFenced: true }).every(({ ok }) => ok) }), "fail");
+});
+
 test("unverifiable status does not hide a real failure elsewhere in the run", () => {
   const fixture = redirectedRun("(no output)");
   fixture.evaluator.entries.at(-1).message.content[0].text = "### Outcome\n**failed**";
@@ -1028,16 +1041,16 @@ function fakePi(t, script) {
   return { root, env: { ...process.env, PATH: `${join(root, "bin")}:${process.env.PATH}`, PI_AUTOPILOT_RUNS: join(root, "runs"), PI_CODING_AGENT_DIR: join(root, "agent") } };
 }
 
-test("a harness-side RPC error saves the run as incomplete, not as an agent failure", (t) => {
+test("a harness-side RPC error saves the run as infra, excluded rather than an agent failure", (t) => {
   const { root, env } = fakePi(t, `process.stdin.once("data", () => process.stdout.write(JSON.stringify({ type: "response", success: false, error: "unknown command" }) + "\\n"));
 process.stdin.on("end", () => process.exit(0));`);
   const result = spawnSync(process.execPath, [new URL("./autopilot-harness.mjs", import.meta.url).pathname, "run-rpc", "plan-only"],
     { encoding: "utf8", timeout: 30_000, env });
   assert.match(result.stdout, /^REASON harness error: unknown command$/m, result.stdout + result.stderr);
-  assert.match(result.stdout, /^STATUS incomplete$/m);
+  assert.match(result.stdout, /^STATUS infra$/m);
   const dir = result.stdout.match(/^Run directory: (.+)$/m)[1];
   assert.ok(dir.startsWith(root));
-  assert.equal(JSON.parse(readFileSync(join(dir, "grade.json"), "utf8")).status, "incomplete");
+  assert.equal(JSON.parse(readFileSync(join(dir, "grade.json"), "utf8")).status, "infra");
 });
 
 test("an interrupted run-rpc saves an incomplete grade before exiting", async (t) => {
@@ -1177,6 +1190,18 @@ test("a graded run notes a trace that ended mid-line", (t) => {
   writeFileSync(join(dir, "parent.jsonl"), [{ type: "session", id: "s" }, { type: "message", id: "u", parentId: "s", message: { role: "user", content: prompt } }]
     .map((line) => JSON.stringify(line)).join("\n") + '\n{"type":"message","id":"x');
   assert.ok(gradeRun(dir).notes.includes("parent.jsonl ended mid-line; its last entry was dropped"));
+});
+
+test("run-rpc with no pi to start saves the run as infra with a harness reason", (t) => {
+  const { root, env } = fakePi(t, "");
+  // A PATH with git, which preparing the fixture needs, but no pi.
+  const bin = join(root, "git-only");
+  mkdirSync(bin);
+  symlinkSync(spawnSync("sh", ["-c", "command -v git"], { encoding: "utf8" }).stdout.trim(), join(bin, "git"));
+  const result = spawnSync(process.execPath, [new URL("./autopilot-harness.mjs", import.meta.url).pathname, "run-rpc", "plan-only"],
+    { encoding: "utf8", timeout: 30_000, env: { ...env, PATH: bin } });
+  assert.match(result.stdout, /^STATUS infra$/m, result.stdout + result.stderr);
+  assert.match(result.stdout, /^REASON harness error: spawn pi ENOENT$/m);
 });
 
 test("a run-rpc timeout saves the run as incomplete with the reason", (t) => {

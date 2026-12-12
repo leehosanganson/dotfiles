@@ -351,9 +351,9 @@ export function installAutomaticDecisionAdvice(
   let evaluationsThisSession = 0;
   let warnedCap = false;
   let generation = 0;
-  // Judge calls never reach the transcript, so record their usage as session entries.
+  // Judge calls never reach the transcript, so record each one as a session entry, with its usage when the judge
+  // reported any. A failed or unreported call is still recorded, so the session cap counts it after a resume.
   const recordJudgeUsage = (kind: "operation" | "discovery", usage: JudgeUsage | undefined) => {
-    if (!usage) return;
     try {
       pi.appendEntry(SYSTEM_ONE_USAGE_ENTRY, { kind, ...usage });
     } catch {

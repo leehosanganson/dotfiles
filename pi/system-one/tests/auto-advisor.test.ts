@@ -278,7 +278,7 @@ describe("automatic System One usage recording", () => {
     assert.deepEqual(entries, [{ type: "system-one-usage", data: { kind: "discovery", ...judgeUsage } }]);
   });
 
-  it("records nothing when the judge reports no usage", async () => {
+  it("records each call without usage when the judge reports none", async () => {
     const { pi, handlers, entries } = recordingPi();
     installAutomaticDecisionAdvice(pi as never, () => createSessionConfig({}), async (advice) => ({
       advice, probability: 0.1,
@@ -290,7 +290,21 @@ describe("automatic System One usage recording", () => {
       type: "tool_result", toolName: "find", toolCallId: "no-usage-find", input: { pattern: "*.ts" },
       content: [{ type: "text", text: "a.ts" }], isError: false,
     } as never, context() as never);
-    assert.deepEqual(entries, []);
+    assert.deepEqual(entries, [
+      { type: "system-one-usage", data: { kind: "operation" } },
+      { type: "system-one-usage", data: { kind: "discovery" } },
+    ]);
+  });
+
+  it("records a failed judge call, so the session cap counts it after a resume", async () => {
+    const { pi, handlers, entries } = recordingPi();
+    installAutomaticDecisionAdvice(pi as never, () => createSessionConfig({}), async () => {
+      throw new Error("Configured System One model request failed");
+    });
+    const call = { type: "tool_call", toolName: "bash", toolCallId: "failed-op", input: { command: "sudo apt update" } };
+    handlers.tool_call?.(call as never, context() as never);
+    await handlers.tool_result?.({ type: "tool_result", toolName: "bash", toolCallId: "failed-op", input: call.input, content: [{ type: "text", text: "ok" }], isError: false } as never, context() as never);
+    assert.deepEqual(entries, [{ type: "system-one-usage", data: { kind: "operation" } }]);
   });
 });
 

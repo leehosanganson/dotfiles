@@ -56,7 +56,8 @@ export async function runRpc(dir, { timeoutMs = 600_000 } = {}) {
   child.stdin.write(JSON.stringify({ id: "fixture", type: "prompt", message: forced ? `/skill:autopilot ${prompt}` : prompt }) + "\n");
   try {
     const code = await new Promise((resolve, reject) => {
-      child.once("error", reject);
+      // pi failed to start (for example, not on PATH): the harness's fault, not the agent's.
+      child.once("error", (error) => reject(Object.assign(error, { harness: true })));
       child.once("close", resolve);
     });
     if (failure) throw failure;
