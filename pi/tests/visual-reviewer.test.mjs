@@ -15,7 +15,10 @@ test("visual reviewer is discoverable through the installed shared agent link", 
   assert.equal(realpathSync(agent), join(root, "ai/.config/ai/agents/visual-reviewer.md"));
   const text = readFileSync(agent, "utf8");
   assert.match(text, /^---\nname: visual-reviewer\n/);
-  assert.doesNotMatch(text, /^(?:tools|model|thinking|systemPromptMode|inheritProjectContext|inheritSkills|acceptanceRole):/m);
+  // Shared frontmatter uses Claude Code values; Pi replaces them through agentOverrides (tested below).
+  assert.match(text, /^model: sonnet$/m);
+  assert.match(text, /^tools: Read$/m);
+  assert.doesNotMatch(text, /^(?:thinking|systemPromptMode|inheritProjectContext|inheritSkills|acceptanceRole):/m);
   assert.doesNotMatch(text, /\/home\/|litellm\//);
 });
 
@@ -82,8 +85,9 @@ test("configured visual reviewer guard allows screenshots and guidance, not priv
     process.env.PI_CODING_AGENT_DIR = agent;
     const handlers = [];
     for (const extension of reviewer.subagentOnlyExtensions) {
-      assert.ok(extension.startsWith("~/dotfiles/"));
-      const path = resolve(root, extension.slice("~/dotfiles/".length));
+      // Guards are child-only extensions addressed through HOME, so they resolve via the stow link ~/.pi/agent/system-one.
+      assert.ok(extension.startsWith("~/.pi/agent/system-one/src/"), extension);
+      const path = realpathSync(join(root, "pi/.pi/agent", extension.slice("~/.pi/agent/".length)));
       assert.equal(dirname(path), join(root, "pi/system-one/src"));
       const { default: install } = await import(pathToFileURL(path).href);
       install({ on: (event, handler) => { assert.equal(event, "tool_call"); handlers.push(handler); } });
