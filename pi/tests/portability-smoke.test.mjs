@@ -5,6 +5,7 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawn, spawnSync } from "node:child_process";
 import {
+  copyFileSync,
   cpSync,
   existsSync,
   lstatSync,
@@ -48,6 +49,23 @@ const skip = skipReason();
 
 // Mirror the working tree without dependency or VCS state; symlinks are copied as links.
 function copyCheckout(sourceRoot, destination) {
+  // In a Git checkout copy tracked files only: the live agent directory also holds
+  // sessions, credentials, and caches that must not be copied to a scratch directory.
+  const tracked = spawnSync("git", ["-C", sourceRoot, "ls-files", "-z", "--", "pi", "ai"], { encoding: "utf8" });
+  if (tracked.status === 0 && tracked.stdout) {
+    for (const file of tracked.stdout.split("\0").filter(Boolean)) {
+      let stat;
+      try {
+        stat = lstatSync(join(sourceRoot, file));
+      } catch {
+        continue;
+      }
+      mkdirSync(dirname(join(destination, file)), { recursive: true });
+      if (stat.isSymbolicLink()) symlinkSync(readlinkSync(join(sourceRoot, file)), join(destination, file));
+      else copyFileSync(join(sourceRoot, file), join(destination, file));
+    }
+    return;
+  }
   cpSync(join(sourceRoot, "pi"), join(destination, "pi"), {
     recursive: true,
     verbatimSymlinks: true,
@@ -204,6 +222,10 @@ test("portability smoke: pi starts from a relocated checkout with a fresh HOME",
       assert.ok(guard.startsWith("~/.pi/agent/system-one/"), guard);
       assert.ok(existsSync(join(fixture.home, guard.slice(2))), `missing ${guard}`);
     }
+  });
+
+  await t.test("untracked agent state such as sessions and credentials is not copied", () => {
+    for (const name of ["sessions", "auth.json"]) assert.ok(!existsSync(join(fixture.checkout, "pi/.pi/agent", name)), name);
   });
 
   await t.test("every tracked agent-directory link is relative and stays inside the checkout", () => {

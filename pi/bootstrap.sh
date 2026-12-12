@@ -39,8 +39,8 @@ cat <<EOF
 
 Next:
   - Model access: set LITELLM_API_KEY, or put the key in ~/.config/sops-nix/secrets/litellm-pi-api-key.
-    Endpoints are literal values: edit providers.litellm.baseUrl in $pi_source/.pi/agent/models.json
-    and the endpoint in $pi_source/.pi/agent/pi-system-one.json if your LiteLLM host differs.
+    Endpoints are literal values: edit providers.litellm.baseUrl in $pi_source/agent/models.json
+    and the endpoint in $pi_source/agent/pi-system-one.json if your LiteLLM host differs.
   - First run needs network: pi installs the pinned packages from settings.json into ~/.pi/agent/npm.
   - Verify: node --test $checkout/pi/tests/portability-smoke.test.mjs
 EOF
