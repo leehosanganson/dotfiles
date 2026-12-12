@@ -474,6 +474,7 @@ test("accepts one explicit evaluator verdict in the outcome, result, or verdict 
     "## Result\nDone.\n\n## Risks\nNone.\n\n**Verdict: success**",
     "Verdict: success",
     "**Verdict**: success",
+    "## Result\n**Done. No material defects found.**\n\n## Outcome\n**success**\n\n```acceptance-report\n{}\n```",
     "## Result\n\nDone — **success**. No actionable findings.",
     "## Result\n\n**Done — success.** No actionable findings.",
   ]) assert.equal(verdictCheck(text), true, text);

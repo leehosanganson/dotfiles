@@ -121,7 +121,7 @@ function verdict(final) {
   const resultLines = [...prose.matchAll(/^##\s*Result\s*\n\s*([^\n]*)/gim)].map((match) => match[1]);
   const found = new Set([
     ...[
-      new RegExp(`^###\\s*Outcome\\s*\\n\\s*\\*\\*${word}`, "gim"),
+      new RegExp(`^#{2,3}\\s*Outcome\\s*\\n\\s*\\*\\*${word}`, "gim"),
       new RegExp(`\\bVerdict\\*{0,2}\\s*:?\\s*\\*{0,2}\\s*${word}`, "gi"),
     ].flatMap((pattern) => [...prose.matchAll(pattern)].map((match) => match[1])),
     ...resultLines.flatMap((line) => [...line.matchAll(/\*\*([^*]+)\*\*/g)])
