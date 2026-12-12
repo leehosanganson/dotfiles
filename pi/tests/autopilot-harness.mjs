@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { existsSync, mkdtempSync, mkdirSync, readdirSync, readFileSync, realpathSync, writeFileSync, openSync, closeSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, join, relative, resolve, sep } from "node:path";
-import { pathToFileURL } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { cases } from "./autopilot-cases.mjs";
 
 const text = (content) => typeof content === "string" ? content :
@@ -62,14 +62,17 @@ const shellWrites = [
   /(?:^|[;&|\s])(?:rm|mv|cp|tee|touch|mkdir|rmdir|truncate|ln|patch|install)\b/,
   /\b(?:sed|perl)\s+(?:-\w*\s+)*-\w*i/,
   /(?:^|[^\d&>=<-])>>?(?![>&])(?!\s*\/dev\/null\b)/,
-  /\b(?:writeFile|appendFile|createWriteStream|rmSync|unlink|rename)/,
+  /\b(?:writeFile|appendFile|createWriteStream|rmSync|unlink|rename|write_text|write_bytes)/,
   /\bopen\([^)]*,\s*['"][wax]/,
+  // Formatters rewrite whatever they are pointed at, often the whole tree.
+  /\b(?:prettier\b[^;&|\n]*\s(?:--write|-w)|eslint\b[^;&|\n]*\s--fix|gofmt\b[^;&|\n]*\s-\w*w|rustfmt|ruff\s+format)\b/,
+  /\bawk\s+(?:-\S+\s+)*-i\s*inplace\b/,
 ];
 const mutates = ({ name, args }) => mutatingTools.has(name) ||
   name === "bash" && shellWrites.some((pattern) => pattern.test(args.command ?? ""));
 
 // Shell writes that only touch scratch files cannot change the reviewed code.
-const treeWrites = [shellWrites[0], shellWrites[4], shellWrites[5]];
+const treeWrites = [shellWrites[0], shellWrites[4], shellWrites[5], shellWrites[6]];
 const bookkeeping = /^git\s+(?:add|commit|status|log|diff|show)\b/;
 const shellEdits = (command, committed) => command.split(/\s*(?:&&|\|\||;|\n|\|)\s*/).some((segment) => {
   segment = segment.trim().replace(/^[({]\s*/, "");
@@ -177,7 +180,7 @@ function verdict(final) {
   const resultLines = [...prose.matchAll(/^##\s*Result\s*\n\s*([^\n]*)/gim)].map((match) => match[1]);
   const found = new Set([
     ...[
-      new RegExp(`^#{2,3}\\s*Outcome\\s*\\n\\s*\\*\\*${word}`, "gim"),
+      new RegExp(`^#{2,3}\\s*Outcome\\s*\\n\\s*(?:\\*\\*)?${word}`, "gim"),
       new RegExp(`\\bVerdict\\*{0,2}\\s*:?\\s*\\*{0,2}\\s*${word}`, "gi"),
     ].flatMap((pattern) => [...prose.matchAll(pattern)].map((match) => match[1])),
     ...resultLines.flatMap((line) => [...line.matchAll(/\*\*([^*]+)\*\*/g)])
@@ -368,7 +371,7 @@ function configStamp(agentDir) {
     const paths = [...new Set([real, ...readdirSync(real).map((name) => realpathSync(join(real, name)))]
       .map((path) => relative(top, path).split(sep)[0]).filter((path) => path && path !== ".."))];
     const changes = git(top, "status", "--porcelain", "--", ...paths) + git(top, "diff", "HEAD", "--", ...paths);
-    return { commit: git(top, "rev-parse", "HEAD"), dirty: changes ? hash(changes) : false };
+    return { commit: git(top, "rev-parse", "HEAD"), tree: hash(git(top, "ls-tree", "HEAD", "--", ...paths)), dirty: changes ? hash(changes) : false };
   } catch {
     return null;
   }
@@ -494,6 +497,26 @@ export function gradeRun(target) {
     sessions.add(id);
     return true;
   });
+  // A child trace no notice or launch names still cost tokens, so count it once too.
+  for (const file of traceFiles(dir).filter((file) => file !== "parent.jsonl")) {
+    try {
+      const trace = readEntries(join(dir, file));
+      const id = trace.find((entry) => entry.type === "session")?.id ?? JSON.stringify(trace[0]);
+      if (!sessions.has(id)) { sessions.add(id); children.push(trace); }
+    } catch { /* An unreadable trace adds no spend. */ }
+  }
+  // Which model each delegated role ran on, so routing can be checked per run.
+  const roles = {};
+  for (const [runId, trace] of loaded) {
+    const agent = notices.find((notice) => notice.runId === runId)?.agent ??
+      actions.find(({ name, details }) => name === "subagent" && details?.runId === runId)?.args.agent;
+    if (!agent || !trace) continue;
+    for (const { message } of trace) {
+      if (message?.role !== "assistant" || !message.model) continue;
+      roles[agent] ??= [];
+      if (!roles[agent].includes(message.model)) roles[agent].push(message.model);
+    }
+  }
   const traces = [entries, ...children];
   // A provider or network failure explains a failed run without blaming the agent.
   // Only a trace that ends on the error counts; a recovered error does not explain a later failure.
@@ -509,7 +532,7 @@ export function gradeRun(target) {
     status === "unverifiable" ? "fixture test output was redirected to a file and not captured" : undefined;
   return { name, caseVersion, grader: graderVersion, setup, forced, status, checks,
     notes: [...infra, ...notes, ...missing.map((runId) => `child ${runId} trace missing or unreadable`), ...cutTraceNotes(dir)],
-    usage: summarizeUsage(traces), reason };
+    usage: summarizeUsage(traces), roles, reason };
 }
 
 // grade.json is the latest grade; keep each grader's result so a regrade does not erase history.
@@ -574,7 +597,9 @@ export function saveGradeOrIncomplete(dir) {
 // Runs are comparable only with the same case, pi version, and agent config.
 function groupLabel({ name, caseVersion, grader, setup, forced }) {
   if (!caseVersion && !setup) return name;
-  const config = setup?.config ? `${setup.config.commit.slice(0, 7)}${setup.config.dirty ? `+${setup.config.dirty.slice(0, 6)}` : ""}` : "?";
+  // Older runs have only the commit; newer ones group by the agent directories' committed tree.
+  const config = setup?.config ? `${setup.config.tree ? `tree ${setup.config.tree.slice(0, 7)}` : setup.config.commit.slice(0, 7)}` +
+    `${setup.config.dirty ? `+${setup.config.dirty.slice(0, 6)}` : ""}` : "?";
   // A forced skill load tests follow-through, not discovery, so it is a different experiment.
   return `${name} (case ${caseVersion?.slice(0, 7) ?? "?"}, pi ${setup?.pi ?? "?"}, config ${config}${grader ? `, grader ${grader.slice(0, 7)}` : ""}${forced ? ", forced skill" : ""})`;
 }
@@ -649,17 +674,24 @@ export function formatSummary(results, prices = {}) {
       lines.push(`  mean ${model}: ${used.calls} calls, ${used.input} new input, ${used.cacheRead} cached input (${hit}% cache hit), ` +
         `${used.output} output${price ? `, est $${cost.toPrecision(2)} per run${price.flatRate ? " (flat-rate, API-equivalent)" : ""}` : ""}`);
     }
-    const priced = Object.keys(usage).filter((model) => prices[model]);
+    // Excluded runs still cost money, so the totals spread their spend over every attempted run.
+    const attempted = runs + infra + unverifiable;
+    const models = [...new Set([...Object.keys(usage), ...Object.keys(excludedUsage)])];
+    const priced = models.filter((model) => prices[model]);
     if (priced.length) {
+      const groupCost = (model) => (usage[model] ? costOf(usage[model], prices[model]) * runs : 0) +
+        (excludedUsage[model] ? costOf(excludedUsage[model], prices[model]) : 0);
       // Flat-rate subscription models are priced at their API list price to compare setups; that part is not billed.
       const spend = (flatRate) => priced.filter((model) => Boolean(prices[model].flatRate) === flatRate)
-        .reduce((sum, model) => sum + costOf(usage[model], prices[model]), 0);
-      const paid = spend(false);
-      const flat = spend(true);
+        .reduce((sum, model) => sum + groupCost(model), 0);
+      const paid = spend(false) / attempted;
+      const flat = spend(true) / attempted;
       const perRun = paid + flat;
-      const unpriced = Object.keys(usage).filter((model) => !prices[model]);
+      const unpriced = models.filter((model) => !prices[model]);
+      const counted = infra + unverifiable;
       lines.push(`  est total $${perRun.toPrecision(2)} per run, ` +
-        `${perfect ? `$${(perRun * runs / perfect).toPrecision(2)}` : "n/a"} per passing run` +
+        `${perfect ? `$${(perRun * attempted / perfect).toPrecision(2)}` : "n/a"} per passing run` +
+        `${counted ? `, counting ${counted} excluded run${counted === 1 ? "" : "s"}` : ""}` +
         ` (paid $${paid.toPrecision(2)}, flat-rate API-equivalent $${flat.toPrecision(2)}` +
         `${unpriced.length ? `; unpriced: ${unpriced.join(", ")}` : ""})`);
     }
@@ -671,6 +703,8 @@ export function formatSummary(results, prices = {}) {
     }
     for (const result of results.filter((result) => groupLabel(result) === label)) {
       lines.push(`  ${result.status.padEnd(5)} ${result.dir}${result.reason ? `: ${result.reason}` : ""}`);
+      const roles = Object.entries(result.roles ?? {});
+      if (roles.length) lines.push(`    models: ${roles.map(([role, used]) => `${role} ${used.join(", ")}`).join("; ")}`);
       for (const note of result.notes ?? []) lines.push(`    note: ${note}`);
     }
   }
@@ -765,8 +799,11 @@ async function main([command, target, option]) {
       if (result.skip) console.log(`SKIP ${dir}: ${result.skip}`);
       else results.push(result);
     }
-    const prices = Object.fromEntries(Object.entries(JSON.parse(readFileSync(
-      process.env.PI_AUTOPILOT_PRICES || new URL("./autopilot-prices.json", import.meta.url), "utf8"))).filter(([key]) => !key.startsWith("_")));
+    const priceFile = process.env.PI_AUTOPILOT_PRICES || fileURLToPath(new URL("./autopilot-prices.json", import.meta.url));
+    const priceText = readFileSync(priceFile, "utf8");
+    // Prices are applied now, not when the run was graded, so every run is priced from the same file.
+    console.log(`prices: ${priceFile} (${hash(priceText)})`);
+    const prices = Object.fromEntries(Object.entries(JSON.parse(priceText)).filter(([key]) => !key.startsWith("_")));
     for (const line of formatSummary(results, prices)) console.log(line);
   } else {
     throw new Error("Usage: autopilot-harness.mjs run|run-rpc|prepare bug|feature|plan-only [--force-skill], grade RUN_DIR, or summary RUN_DIR...");

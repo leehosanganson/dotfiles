@@ -6,4 +6,4 @@ Ask in chat only if the tool is unavailable or cannot represent the question. If
 
 # Subagent models
 
-Subagents inherit your model (GPT-6.3 Astra) unless a role pins one. The `explorer` role runs on the cheaper GPT-6 Luna. When you delegate an easy, well-scoped task to another role, such as a lookup or a small mechanical edit with clear acceptance checks, pass `model: "litellm/chatgpt/gpt-6-luna"` on that launch. Keep the inherited model for implementation that needs judgment, reviews, evaluations, planning, and anything risky or ambiguous.
+Subagents inherit your model unless a role pins one. The `explorer` role runs on the cheaper GPT-6 Luna. When you delegate an easy, well-scoped task to another role, such as a lookup or a small mechanical edit with clear acceptance checks, pass `model: "litellm/chatgpt/gpt-6-luna"` on that launch. Keep the inherited model for implementation that needs judgment, reviews, evaluations, planning, and anything risky or ambiguous.

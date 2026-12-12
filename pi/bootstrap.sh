@@ -48,6 +48,17 @@ const plain = (value) => { try { const url = new URL(value); return /^https?:$/.
 if (override && !plain(override)) console.log(`warning: LITELLM_BASE_URL is not a plain http(s) URL such as https://host/v1, so pi ignores it and System One advice fails; endpoint: ${main} for pi`);
 else console.log(override ? `endpoint: LITELLM_BASE_URL=${override} (used by pi and System One)` : `endpoint: ${main} (tracked default; set LITELLM_BASE_URL to use another LiteLLM host)`);
 ' "$pi_source/agent/models.json" "$pi_source/agent/pi-system-one.json" || true
+# Pinned packages (System One, pi-subagents, web tools) must be installed, or pi starts without them and only warns.
+agent_dir="${PI_CODING_AGENT_DIR:-$pi_home/agent}"
+check_pins() { node "$checkout/pi/tests/package-pins.mjs" "$agent_dir/settings.json" "$agent_dir"; }
+if ! problems="$(check_pins)"; then
+  echo "packages: not at their pins: ${problems//$'\n'/; }"
+  echo "packages: running $pi_bin update --extensions (needs network)"
+  "$pi_bin" update --extensions </dev/null || fail "$pi_bin update --extensions failed; without network, copy ~/.pi/agent/npm and ~/.pi/agent/git from a machine that has them"
+  problems="$(check_pins)" || fail "packages still not at their pins after update: ${problems//$'\n'/; }"
+fi
+echo "packages: $problems"
+
 if [[ -z "${LITELLM_API_KEY:-}" && ! -r "$HOME/.config/sops-nix/secrets/litellm-pi-api-key" ]]; then
   echo "warning: no LiteLLM key (LITELLM_API_KEY unset and no ~/.config/sops-nix/secrets/litellm-pi-api-key); model calls and System One advice will fail"
 fi
@@ -58,8 +69,6 @@ Next:
   - Model access: set LITELLM_API_KEY, or put the key in ~/.config/sops-nix/secrets/litellm-pi-api-key.
     Set LITELLM_BASE_URL (for example https://litellm.example/v1) when this machine reaches LiteLLM at another host.
     pi and System One both read these, so no tracked file needs editing. If the judge fails, pi warns once.
-  - First run needs network: pi installs the pinned packages from settings.json into ~/.pi/agent/npm.
-    Start pi once (or run pi install) before verifying.
-  - Verify: PI_REQUIRE_SMOKE=1 node --test $checkout/pi/tests/portability-smoke.test.mjs
-    With PI_REQUIRE_SMOKE=1, missing or unpinned packages fail instead of skipping. It needs a Git checkout.
+  - Verify: node --test $checkout/pi/tests/portability-smoke.test.mjs
+    It fails when pi or a pinned package is missing (PI_SKIP_SMOKE=1 allows a skip). It needs a Git checkout.
 EOF

@@ -110,7 +110,8 @@ test("shell edits to committed files after review block the commit check", () =>
     assert.deepEqual(graded(scratch), [], scratch);
   }
   for (const edit of ["sed -i 's/min/max/' clamp.mjs", "cat > clamp.mjs <<'EOF'", "git checkout -- clamp.mjs",
-    `python3 -c "open('clamp.mjs', 'w').write('')"`]) {
+    `python3 -c "open('clamp.mjs', 'w').write('')"`, `python3 -c "Path('clamp.mjs').write_text('')"`,
+    "npx prettier --write clamp.mjs", "npx eslint --fix clamp.mjs", "gofmt -w clamp.mjs", "awk -i inplace '{print}' clamp.mjs"]) {
     assert.deepEqual(graded(edit), ["Main agent committed after evaluator completion"], edit);
   }
 });
@@ -605,9 +606,14 @@ test("setup stamp records versions and changes only when agent configuration cha
   const head = spawnSync("git", ["rev-parse", "HEAD"], { cwd: repo, encoding: "utf8" }).stdout.trim();
   const stamp = () => setupStamp({ agentDir, piCommand: process.execPath });
   const clean = stamp();
-  assert.deepEqual(clean, { pi: process.version, subagents: "9.9.9", config: { commit: head, dirty: false } });
+  assert.match(clean.config.tree, /^[0-9a-f]{12}$/);
+  assert.deepEqual(clean, { pi: process.version, subagents: "9.9.9", config: { commit: head, tree: clean.config.tree, dirty: false } });
   writeFileSync(join(repo, "other.txt"), "two");
   assert.deepEqual(stamp(), clean);
+  // A commit outside the agent's directories keeps the tree stamp, so runs still group together.
+  commitAll(repo, "unrelated");
+  assert.notEqual(stamp().config.commit, head);
+  assert.equal(stamp().config.tree, clean.config.tree);
   writeFileSync(join(repo, "ai", "skills", "SKILL.md"), "two");
   const dirty = stamp().config.dirty;
   assert.match(dirty, /^[0-9a-f]{12}$/);
@@ -1170,4 +1176,56 @@ test("a run-rpc timeout saves the run as incomplete with the reason", (t) => {
     { encoding: "utf8", timeout: 30_000, env: { ...env, PI_AUTOPILOT_TIMEOUT_MS: "1500" } });
   assert.match(result.stdout, /^STATUS incomplete$/m, result.stdout + result.stderr);
   assert.match(result.stdout, /^REASON timed out after 1500ms$/m);
+});
+
+test("a bare verdict on the line under Outcome counts, but not a verdict word that starts a sentence", () => {
+  const fixture = implementationTrace();
+  fixture.evaluator.entries.at(-1).message.content[0].text = "### Outcome\nsuccess";
+  assert.ok(!failed(fixture.grade()).includes("Evaluator explicitly approved the integrated change"));
+  fixture.evaluator.entries.at(-1).message.content[0].text = "### Outcome\nsuccess criteria not met";
+  assert.ok(failed(fixture.grade()).includes("Evaluator explicitly approved the integrated change"));
+});
+
+test("excluded runs' spend counts in the cost per run and per passing run", () => {
+  const setup = { pi: "1.6.1", config: { commit: "abcdef1234567", dirty: false } };
+  const usage = { big: { calls: 1, input: 1000, cacheRead: 0, output: 0 } };
+  const base = { name: "bug", caseVersion: "c0ffee000000", setup, notes: [], usage };
+  const lines = formatSummary([
+    { ...base, dir: "/runs/a", status: "pass", checks: [{ name: "c", ok: true }] },
+    { ...base, dir: "/runs/b", status: "unverifiable", checks: [{ name: "c", ok: false }] },
+  ], { big: { input: 0.001, cacheRead: 0, output: 0 } }).join("\n");
+  assert.match(lines, /^ {2}est total \$1\.0 per run, \$2\.0 per passing run, counting 1 excluded run \(paid \$1\.0, flat-rate API-equivalent \$0\.0\)$/m);
+});
+
+test("a graded run counts every child trace in its folder once and records each role's model", (t) => {
+  const dir = prepare("plan-only");
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const { prompt } = JSON.parse(readFileSync(join(dir, "run.json"), "utf8"));
+  const parent = trace();
+  parent.message({ role: "user", content: prompt });
+  parent.tool("subagent", { agent: "worker" }, { runId: "w1" });
+  const session = (id, model, input) => [{ type: "session", id },
+    { type: "message", message: { role: "assistant", model, usage: { input, cacheRead: 0, output: 1 }, content: [] } }];
+  for (const [runId, lines] of [["w1", session("worker-session", "luna", 7)], ["stray", session("stray-session", "astra", 9)]]) {
+    mkdirSync(join(dir, "parent", runId, "run-0"), { recursive: true });
+    writeFileSync(join(dir, "parent", runId, "run-0", "session.jsonl"), chain(lines));
+  }
+  writeFileSync(join(dir, "parent.jsonl"), chain(parent.entries));
+  const grade = gradeRun(dir);
+  assert.deepEqual(grade.usage, {
+    luna: { calls: 1, input: 7, cacheRead: 0, output: 1 },
+    astra: { calls: 1, input: 9, cacheRead: 0, output: 1 },
+  });
+  assert.deepEqual(grade.roles, { worker: ["luna"] });
+  const line = formatSummary([{ ...grade, dir }]).join("\n");
+  assert.match(line, /^ {4}models: worker luna$/m);
+});
+
+test("runs from the same agent config group together across unrelated commits", () => {
+  const setup = (commit) => ({ pi: "1.6.1", config: { commit, tree: "feedface1234", dirty: false } });
+  const run = (dir, commit) => ({ name: "bug", caseVersion: "c0ffee000000", setup: setup(commit), dir, status: "pass",
+    notes: [], usage: {}, checks: [{ name: "c", ok: true }] });
+  const lines = formatSummary([run("/runs/a", "aaaaaaa1111"), run("/runs/b", "bbbbbbb2222")]);
+  assert.equal(lines.filter((line) => /^bug /.test(line)).length, 1, lines.join("\n"));
+  assert.match(lines[0], /config tree feedfac/);
 });
