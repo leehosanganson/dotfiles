@@ -1,14 +1,15 @@
 import { existsSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
-import { dirname, isAbsolute, relative, resolve, sep } from "node:path";
+import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import {
+  getAgentDir,
   isToolCallEventType,
   type ExtensionAPI,
   type ExtensionContext,
   type ToolCallEvent,
   type ToolResultEvent,
 } from "@earendil-works/pi-coding-agent";
-import { SystemOne, type JsonValue } from "../system-one-core/src/index.ts";
+import { SystemOne, type JsonValue, type SystemOneResponse } from "../system-one-core/src/index.ts";
 import { automaticAdviceEnabled, type SessionConfig } from "./config.ts";
 import { resolveSessionProvider } from "./provider.ts";
 
@@ -31,14 +32,39 @@ export interface PendingAdvice {
   instructions: string;
 }
 
+export const SYSTEM_ONE_USAGE_ENTRY = "system-one-usage";
+
+export interface JudgeUsage {
+  provider: string;
+  model: string;
+  input: number;
+  output: number;
+}
+
 export interface AdviceResult {
   advice: PendingAdvice;
   probability: number;
+  usage?: JudgeUsage;
 }
 
 type EvaluateOperation = (advice: PendingAdvice, ctx: ExtensionContext) => Promise<AdviceResult | undefined>;
 type CandidateScore = { path: string; probability: number };
-type EvaluateCandidates = (task: string, candidates: string[], query: string, ctx: ExtensionContext) => Promise<CandidateScore[] | undefined>;
+export interface CandidateRanking {
+  scores: CandidateScore[];
+  usage?: JudgeUsage;
+}
+type EvaluateCandidates = (task: string, candidates: string[], query: string, ctx: ExtensionContext) => Promise<CandidateRanking | undefined>;
+
+function judgeUsage(response: SystemOneResponse): JudgeUsage | undefined {
+  const usage = response.usage;
+  if (!usage || (usage.inputTokens === undefined && usage.outputTokens === undefined)) return undefined;
+  return {
+    provider: response.metadata.provider,
+    model: response.model ?? "unknown",
+    input: usage.inputTokens ?? 0,
+    output: usage.outputTokens ?? 0,
+  };
+}
 
 function redact(text: string, maxChars: number): string {
   return text
@@ -96,14 +122,24 @@ function resolveRealPath(target: string): string {
   return resolve(realpathSync(existing), ...missingParts);
 }
 
-export function isWithinCwd(target: string, cwd: string): boolean {
-  const realTarget = resolveRealPath(resolveTarget(target, cwd));
-  const realCwd = resolveRealPath(cwd);
-  const rel = relative(realCwd, realTarget);
+function isInsideRoot(realTarget: string, realRoot: string): boolean {
+  const rel = relative(realRoot, realTarget);
   return rel === "" || (!isAbsolute(rel) && rel !== ".." && !rel.startsWith(`..${sep}`));
 }
 
-export function operationAdvice(event: ToolCallEvent, ctx: ExtensionContext): PendingAdvice | undefined {
+export function isWithinCwd(target: string, cwd: string): boolean {
+  return isInsideRoot(resolveRealPath(resolveTarget(target, cwd)), resolveRealPath(cwd));
+}
+
+function isAgentSkillPath(target: string, cwd: string, skillsDir: string): boolean {
+  return isInsideRoot(resolveRealPath(resolveTarget(target, cwd)), resolveRealPath(skillsDir));
+}
+
+export function operationAdvice(
+  event: ToolCallEvent,
+  ctx: ExtensionContext,
+  skillsDir: string = join(getAgentDir(), "skills"),
+): PendingAdvice | undefined {
   let task: string | undefined;
   const getTask = () => task ??= latestUserRequest(ctx);
   if (isToolCallEventType("bash", event)) {
@@ -121,7 +157,7 @@ export function operationAdvice(event: ToolCallEvent, ctx: ExtensionContext): Pe
     const rawPath = event.input.path;
     const outOfWorkspace = !isWithinCwd(rawPath, ctx.cwd);
     const sensitive = SENSITIVE_PATH.test(rawPath);
-    if (!outOfWorkspace && !sensitive) return undefined;
+    if (!sensitive && (!outOfWorkspace || isAgentSkillPath(rawPath, ctx.cwd, skillsDir))) return undefined;
     return {
       kind: "read",
       toolName: event.toolName,
@@ -219,7 +255,7 @@ export function formatCandidateRanking(scores: CandidateScore[]): string | undef
   return `System One file relevance suggestions (advisory only; paths ranked before reading; probabilities are estimates):\n${lines.join("\n")}`;
 }
 
-async function evaluateCandidates(task: string, candidates: string[], query: string, ctx: ExtensionContext, session: SessionConfig): Promise<CandidateScore[] | undefined> {
+async function evaluateCandidates(task: string, candidates: string[], query: string, ctx: ExtensionContext, session: SessionConfig): Promise<CandidateRanking | undefined> {
   const timeoutSignal = AbortSignal.timeout(MAX_JUDGE_MS);
   const signal = ctx.signal ? AbortSignal.any([ctx.signal, timeoutSignal]) : timeoutSignal;
   const provider = await resolveSessionProvider(session, ctx as never);
@@ -235,10 +271,11 @@ async function evaluateCandidates(task: string, candidates: string[], query: str
     state: { task, query, candidates },
     questions,
   }, { signal });
-  return candidates.flatMap((path, index) => {
+  const scores = candidates.flatMap((path, index) => {
     const answer = result.answers[`candidate_${index}`];
     return answer?.type === "noul" && Number.isFinite(answer.noul) ? [{ path, probability: answer.noul }] : [];
   });
+  return { scores, usage: judgeUsage(result) };
 }
 
 function mutationAdvice(task: string, cwd: string, rawPath: string, proposedChange: JsonValue, toolName: string): PendingAdvice {
@@ -289,7 +326,7 @@ async function evaluateOperation(advice: PendingAdvice, ctx: ExtensionContext, s
     },
   }, { signal });
   const answer = result.answers.concern;
-  return answer.type === "noul" ? { advice, probability: answer.noul } : undefined;
+  return answer.type === "noul" ? { advice, probability: answer.noul, usage: judgeUsage(result) } : undefined;
 }
 
 export function installAutomaticDecisionAdvice(
@@ -310,6 +347,15 @@ export function installAutomaticDecisionAdvice(
   >();
   let evaluationsThisTurn = 0;
   let generation = 0;
+  // Judge calls never reach the transcript, so record their usage as session entries.
+  const recordJudgeUsage = (kind: "operation" | "discovery", usage: JudgeUsage | undefined) => {
+    if (!usage) return;
+    try {
+      pi.appendEntry(SYSTEM_ONE_USAGE_ENTRY, { kind, ...usage });
+    } catch {
+      // Usage bookkeeping must never affect tool execution.
+    }
+  };
 
   pi.on("session_shutdown", () => {
     generation += 1;
@@ -340,10 +386,12 @@ export function installAutomaticDecisionAdvice(
       evaluationsThisTurn += 1;
       // Provider errors produce no advisory and never affect the original operation.
       const session = getSession();
+      const evaluation = evaluate(advice, ctx).catch(() => undefined);
+      void evaluation.then((judgment) => recordJudgeUsage("operation", judgment?.usage));
       pending.set(event.toolCallId, {
         session,
         revision: session.advisoryRevision ?? 0,
-        evaluation: evaluate(advice, ctx).catch(() => undefined),
+        evaluation,
       });
     } catch {
       // Advice preparation must not turn into a tool execution gate.
@@ -374,13 +422,15 @@ export function installAutomaticDecisionAdvice(
           evaluationsThisTurn += 1;
           let timeout: ReturnType<typeof setTimeout> | undefined;
           const task = latestUserRequest(ctx);
+          const judged = rankCandidates(
+            task,
+            discovery.candidates,
+            discovery.query,
+            ctx,
+          ).catch(() => undefined);
+          void judged.then((judgment) => recordJudgeUsage("discovery", judgment?.usage));
           const scores = await Promise.race([
-            rankCandidates(
-              task,
-              discovery.candidates,
-              discovery.query,
-              ctx,
-            ).catch(() => undefined),
+            judged.then((judgment) => judgment?.scores),
             new Promise<undefined>((resolve) => {
               timeout = setTimeout(
                 () => resolve(undefined),

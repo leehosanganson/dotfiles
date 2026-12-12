@@ -40,6 +40,16 @@ const shellWrites = [
 const mutates = ({ name, args }) => mutatingTools.has(name) ||
   name === "bash" && shellWrites.some((pattern) => pattern.test(args.command ?? ""));
 
+// Shell writes that only touch scratch files cannot change the reviewed code.
+const treeWrites = [shellWrites[0], shellWrites[4], shellWrites[5]];
+const bookkeeping = /^git\s+(?:add|commit|status|log|diff|show)\b/;
+const shellEdits = (command, committed) => command.split(/\s*(?:&&|\|\||;|\n|\|)\s*/).some((segment) => {
+  segment = segment.trim().replace(/^[({]\s*/, "");
+  if (!segment || bookkeeping.test(segment) || !shellWrites.some((pattern) => pattern.test(segment))) return false;
+  if (treeWrites.some((pattern) => pattern.test(segment))) return true;
+  return segment.split(/\s+/).some((token) => committed(token.replace(/^\d?>>?/, "").replace(/^['"]|['"]$/g, "")));
+});
+
 function evidence(entries) {
   const calls = new Map();
   const actions = [];
@@ -145,6 +155,14 @@ function todoState(actions) {
 export function summarizeUsage(traces) {
   const usage = {};
   for (const entry of traces.flat()) {
+    // System One judge calls are recorded as session entries, not assistant messages.
+    if (entry.type === "custom" && entry.customType === "system-one-usage") {
+      const total = usage[`system-one/${entry.data?.model ?? "unknown"}`] ??= { calls: 0, input: 0, cacheRead: 0, output: 0 };
+      total.calls++;
+      total.input += entry.data?.input ?? 0;
+      total.output += entry.data?.output ?? 0;
+      continue;
+    }
     const { role, model, usage: used } = entry.message ?? {};
     if (role !== "assistant" || !used) continue;
     const total = usage[model ?? "unknown"] ??= { calls: 0, input: 0, cacheRead: 0, output: 0 };
@@ -204,7 +222,8 @@ export function gradeTrace(entries, scenario, loadChild, expectedPrompt, { commi
   let evaluatedAt;
   let workerCompletedAt;
   // Scratch files such as review evidence cannot change the code that was reviewed.
-  const mutations = actions.filter(({ name, ok, args }) => ok && ["edit", "write"].includes(name) && committed(args.path ?? ""));
+  const mutations = actions.filter(({ name, ok, args }) => ok && (["edit", "write"].includes(name) && committed(args.path ?? "") ||
+    name === "bash" && shellEdits(args.command ?? "", committed)));
   for (const role of ["worker", "evaluator"]) {
     const runs = launches.filter(({ ok, args }) => ok && args.agent === role).flatMap((launch) => {
       const notice = launch.details?.runId && completion(launch, role);
@@ -263,7 +282,8 @@ function git(cwd, ...args) {
 const hash = (value) => createHash("sha256").update(value).digest("hex").slice(0, 12);
 // Grades from different grader or case code are not comparable, even for the same run.
 export const graderVersion = hash(readFileSync(import.meta.filename, "utf8") +
-  readFileSync(new URL("./autopilot-cases.mjs", import.meta.url), "utf8"));
+  readFileSync(new URL("./autopilot-cases.mjs", import.meta.url), "utf8") +
+  readFileSync(new URL("../.pi/agent/extensions/autopilot.ts", import.meta.url), "utf8"));
 
 // Hidden checks are code, so the version covers function source as well as data.
 export const caseVersion = (scenario) =>
@@ -379,8 +399,15 @@ export function gradeRun(target) {
     .map(({ args }) => `${args.agent} launch failed or was blocked`);
   const runIds = new Set([...notices.map(({ runId }) => runId),
     ...actions.filter(({ name }) => name === "subagent").map(({ details }) => details?.runId)].filter(Boolean));
+  // A resumed child keeps its session file, so count each session once.
+  const sessions = new Set();
   const children = [...runIds].map((runId) => child(notices.find((notice) => notice.runId === runId) ??
-    { runId, sessionLabel: "Session file" })).filter(Boolean);
+    { runId, sessionLabel: "Session file" })).filter((trace) => {
+    const id = trace?.find((entry) => entry.type === "session")?.id ?? JSON.stringify(trace?.[0]);
+    if (!trace || sessions.has(id)) return false;
+    sessions.add(id);
+    return true;
+  });
   const traces = [entries, ...children];
   // A provider or network failure explains a failed run without blaming the agent.
   const infra = traces.flat().map(({ message }) => message).filter((message) => message?.role === "assistant" &&
@@ -393,6 +420,9 @@ export function gradeRun(target) {
 function saveGrade(dir) {
   const result = gradeRun(dir);
   writeFileSync(join(dir, "grade.json"), JSON.stringify(result, null, 2));
+  // grade.json is the latest grade; keep each grader's result so a regrade does not erase history.
+  mkdirSync(join(dir, "grades"), { recursive: true });
+  writeFileSync(join(dir, "grades", `${graderVersion}.json`), JSON.stringify(result, null, 2));
   return result;
 }
 

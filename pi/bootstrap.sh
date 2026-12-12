@@ -39,8 +39,11 @@ cat <<EOF
 
 Next:
   - Model access: set LITELLM_API_KEY, or put the key in ~/.config/sops-nix/secrets/litellm-pi-api-key.
-    Endpoints are literal values: edit providers.litellm.baseUrl in $pi_source/agent/models.json
-    and the endpoint in $pi_source/agent/pi-system-one.json if your LiteLLM host differs.
+    System One (pi-system-one.json) reads only that key file, so create it even when LITELLM_API_KEY is set.
+    Endpoints are literal values and differ today: edit providers.litellm.baseUrl in $pi_source/agent/models.json
+    and the baseUrl in $pi_source/agent/pi-system-one.json to your LiteLLM host.
   - First run needs network: pi installs the pinned packages from settings.json into ~/.pi/agent/npm.
+    Start pi once (or run pi install) before verifying.
   - Verify: node --test $checkout/pi/tests/portability-smoke.test.mjs
+    A skipped test means "not verified", not a pass. It needs a Git checkout.
 EOF

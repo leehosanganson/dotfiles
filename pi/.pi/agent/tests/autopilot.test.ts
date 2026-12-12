@@ -116,3 +116,17 @@ test("test output redirected to a project file is kept in the receipt", (t) => {
   assert.equal(outputs[0], "(no output)\n--- review.txt ---\ndiff\ntests 4\nfail 0\n");
   assert.equal(outputs[1], "(no output)");
 });
+
+test("a grouped test run redirected from a nested call without context is still captured", (t) => {
+  const cwd = mkdtempSync(join(tmpdir(), "autopilot-receipt-"));
+  const previous = process.cwd();
+  t.after(() => { process.chdir(previous); rmSync(cwd, { recursive: true, force: true }); });
+  process.chdir(cwd);
+  writeFileSync(join(cwd, ".cart-review.txt"), "tests 5\nfail 0\n");
+  const h = harness();
+  h.start("/skill:autopilot Fix");
+  const command = "set -eC; { git diff; node --test; git status --short; } > .cart-review.txt";
+  h.result({ toolName: "bash", toolCallId: "outer/2", input: { command },
+    content: [{ type: "text", text: "(no output)" }], isError: false }, undefined);
+  assert.equal((h.receipts[0] as any).data.output, "(no output)\n--- .cart-review.txt ---\ntests 5\nfail 0\n");
+});

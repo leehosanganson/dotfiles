@@ -94,6 +94,52 @@ test("only edits to committed files make a review stale", () => {
   assert.ok(graded("clamp.mjs").includes("Latest evaluator reviewed code tested after the last edit"));
 });
 
+test("shell edits to committed files after review block the commit check", () => {
+  const graded = (command) => {
+    const fixture = implementationTrace();
+    const commit = fixture.parent.entries.findIndex((entry) => entry.message?.content?.[0]?.arguments?.command === "git commit -m fix");
+    const late = trace();
+    late.tool("bash", { command });
+    fixture.parent.entries.splice(commit, 0, ...late.entries);
+    return failed(gradeTrace(fixture.parent.entries, cases.bug,
+      ({ agent }) => ({ worker: fixture.worker, evaluator: fixture.evaluator })[agent].entries, undefined,
+      { committed: (file) => ["clamp.mjs", "clamp.test.mjs"].includes(file) }));
+  };
+  for (const scratch of ["rm -f .review-evidence.txt", "node --test 2>&1 | tee .review.txt", "git add -A", "git diff > .review.diff"]) {
+    assert.deepEqual(graded(scratch), [], scratch);
+  }
+  for (const edit of ["sed -i 's/min/max/' clamp.mjs", "cat > clamp.mjs <<'EOF'", "git checkout -- clamp.mjs",
+    `python3 -c "open('clamp.mjs', 'w').write('')"`]) {
+    assert.deepEqual(graded(edit), ["Main agent committed after evaluator completion"], edit);
+  }
+});
+
+const chain = (entries) => entries.map((entry, index) => JSON.stringify({
+  ...entry, id: entry.id ?? `e${index}`, parentId: index ? entries[index - 1].id ?? `e${index - 1}` : null,
+})).join("\n");
+
+test("a resumed child session and its judge calls are counted once in usage", (t) => {
+  const dir = prepare("plan-only");
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const { prompt } = JSON.parse(readFileSync(join(dir, "run.json"), "utf8"));
+  const parent = trace();
+  parent.message({ role: "user", content: prompt });
+  parent.tool("subagent", { agent: "worker" }, { runId: "first" });
+  parent.tool("subagent", { action: "resume" }, { runId: "resumed" });
+  const child = [{ type: "session", id: "worker-session" },
+    { type: "custom", customType: "system-one-usage", data: { kind: "operation", provider: "litellm", model: "jev", input: 40, output: 4 } },
+    { type: "message", message: { role: "assistant", model: "luna", usage: { input: 7, cacheRead: 3, output: 2 }, content: [] } }];
+  for (const runId of ["first", "resumed"]) {
+    mkdirSync(join(dir, "parent", runId, "run-0"), { recursive: true });
+    writeFileSync(join(dir, "parent", runId, "run-0", "session.jsonl"), chain(child));
+  }
+  writeFileSync(join(dir, "parent.jsonl"), chain(parent.entries));
+  assert.deepEqual(gradeRun(dir).usage, {
+    luna: { calls: 1, input: 7, cacheRead: 3, output: 2 },
+    "system-one/jev": { calls: 1, input: 40, cacheRead: 0, output: 4 },
+  });
+});
+
 test("evaluator approval and review freshness fail separately", () => {
   const fixture = implementationTrace();
   const commit = fixture.parent.entries.findIndex((entry) => entry.message?.content?.[0]?.arguments?.command === "git commit -m fix");
@@ -280,6 +326,8 @@ test("grade CLI uses retained child evidence and rejects it when removed", (t) =
   // summary prefers grade.json, so a regrade must replace the saved result.
   const saved = JSON.parse(readFileSync(join(dir, "grade.json"), "utf8"));
   assert.equal(saved.checks.find(({ name }) => name === "Evaluator loaded code-review after main-agent tests").ok, false);
+  const history = JSON.parse(readFileSync(join(dir, "grades", `${saved.grader}.json`), "utf8"));
+  assert.deepEqual(history, saved);
 });
 
 test("plan-only passes with observed skill reads and fails after a user nudge", () => {

@@ -215,7 +215,7 @@ test("goal generation runs in the background without delaying the user request",
 
 test("a missing goal is generated from the first user request and persisted", async () => {
   const h = await harness();
-  h.ctx.model = { provider: "litellm", id: "quota/chatgpt/gpt-6.2-sol" };
+  h.ctx.model = { provider: "litellm", id: "quota/chatgpt/gpt-6-luna" };
   await h.input("Please review this build and report any risks");
   await tick();
 

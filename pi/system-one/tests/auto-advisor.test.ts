@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, mkdirSync, rmSync, symlinkSync } from "node:fs";
+import { mkdtempSync, mkdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, it } from "node:test";
@@ -155,10 +155,12 @@ describe("automatic System One operation advice", () => {
   it("adds candidate rankings before the agent receives discovery results", async () => {
     const handlers: Record<string, (event: never, ctx: never) => unknown> = {};
     const pi = { on: (name: string, handler: (event: never, ctx: never) => unknown) => { handlers[name] = handler; } };
-    installAutomaticDecisionAdvice(pi as never, () => createSessionConfig({}), undefined, async (_task, candidates) => [
-      { path: candidates[1], probability: 0.9 },
-      { path: candidates[0], probability: 0.2 },
-    ]);
+    installAutomaticDecisionAdvice(pi as never, () => createSessionConfig({}), undefined, async (_task, candidates) => ({
+      scores: [
+        { path: candidates[1], probability: 0.9 },
+        { path: candidates[0], probability: 0.2 },
+      ],
+    }));
     const output = await handlers.tool_result?.({
       type: "tool_result", toolName: "find", toolCallId: "find-1", input: { pattern: "*.ts" },
       content: [{ type: "text", text: "a.ts\nb.ts" }], isError: false,
@@ -234,5 +236,95 @@ describe("automatic System One operation advice", () => {
       handlers.tool_call?.({ type: "tool_call", toolName: "bash", toolCallId: `call-${i}`, input: { command: "sudo apt update" } } as never, context() as never);
     }
     assert.equal(count, 8);
+  });
+});
+
+function recordingPi() {
+  const handlers: Record<string, (event: never, ctx: never) => unknown> = {};
+  const entries: Array<{ type: string; data: unknown }> = [];
+  const pi = {
+    on: (name: string, handler: (event: never, ctx: never) => unknown) => { handlers[name] = handler; },
+    appendEntry: (type: string, data: unknown) => { entries.push({ type, data }); },
+  };
+  return { pi, handlers, entries };
+}
+
+const judgeUsage = { provider: "litellm", model: "judge-model", input: 120, output: 7 };
+
+describe("automatic System One usage recording", () => {
+  it("records usage as a session entry after an operation judgment", async () => {
+    const { pi, handlers, entries } = recordingPi();
+    installAutomaticDecisionAdvice(pi as never, () => createSessionConfig({}), async (advice) => ({
+      advice, probability: 0.1, usage: judgeUsage,
+    }));
+    const call = { type: "tool_call", toolName: "bash", toolCallId: "usage-op", input: { command: "sudo apt update" } };
+    handlers.tool_call?.(call as never, context() as never);
+    await handlers.tool_result?.({ type: "tool_result", toolName: "bash", toolCallId: "usage-op", input: call.input, content: [{ type: "text", text: "ok" }], isError: false } as never, context() as never);
+    assert.deepEqual(entries, [{ type: "system-one-usage", data: { kind: "operation", ...judgeUsage } }]);
+  });
+
+  it("records usage as a session entry after a discovery ranking", async () => {
+    const { pi, handlers, entries } = recordingPi();
+    installAutomaticDecisionAdvice(pi as never, () => createSessionConfig({}), undefined, async (_task, candidates) => ({
+      scores: [{ path: candidates[0], probability: 0.5 }],
+      usage: judgeUsage,
+    }));
+    await handlers.tool_result?.({
+      type: "tool_result", toolName: "find", toolCallId: "usage-find", input: { pattern: "*.ts" },
+      content: [{ type: "text", text: "a.ts" }], isError: false,
+    } as never, context() as never);
+    assert.deepEqual(entries, [{ type: "system-one-usage", data: { kind: "discovery", ...judgeUsage } }]);
+  });
+
+  it("records nothing when the judge reports no usage", async () => {
+    const { pi, handlers, entries } = recordingPi();
+    installAutomaticDecisionAdvice(pi as never, () => createSessionConfig({}), async (advice) => ({
+      advice, probability: 0.1,
+    }), async (_task, candidates) => ({ scores: [{ path: candidates[0], probability: 0.5 }] }));
+    const call = { type: "tool_call", toolName: "bash", toolCallId: "no-usage", input: { command: "sudo apt update" } };
+    handlers.tool_call?.(call as never, context() as never);
+    await handlers.tool_result?.({ type: "tool_result", toolName: "bash", toolCallId: "no-usage", input: call.input, content: [{ type: "text", text: "ok" }], isError: false } as never, context() as never);
+    await handlers.tool_result?.({
+      type: "tool_result", toolName: "find", toolCallId: "no-usage-find", input: { pattern: "*.ts" },
+      content: [{ type: "text", text: "a.ts" }], isError: false,
+    } as never, context() as never);
+    assert.deepEqual(entries, []);
+  });
+});
+
+describe("agent skill file reads", () => {
+  it("skips judging reads inside the agent skills directory and still judges other out-of-workspace reads", () => {
+    const root = mkdtempSync(join(tmpdir(), "system-one-skills-"));
+    const skillsDir = join(root, "agent", "skills");
+    const skillFile = join(skillsDir, "demo", "SKILL.md");
+    mkdirSync(join(skillsDir, "demo"), { recursive: true });
+    writeFileSync(skillFile, "# demo");
+    const outside = join(root, "elsewhere", "notes.md");
+    mkdirSync(join(root, "elsewhere"));
+    writeFileSync(outside, "notes");
+    const readEvent = (path: string) => event({ type: "tool_call", toolName: "read", toolCallId: `read-${path}`, input: { path } });
+    try {
+      assert.equal(operationAdvice(readEvent(skillFile), context(), skillsDir), undefined);
+      assert.equal(operationAdvice(readEvent(outside), context(), skillsDir)?.kind, "read");
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it("still judges sensitive and symlink-escaping reads under the skills directory", () => {
+    const root = mkdtempSync(join(tmpdir(), "system-one-skills-escape-"));
+    const skillsDir = join(root, "agent", "skills");
+    const outside = join(root, "outside");
+    mkdirSync(skillsDir, { recursive: true });
+    mkdirSync(outside);
+    writeFileSync(join(outside, "token.md"), "secret");
+    symlinkSync(outside, join(skillsDir, "linked"));
+    const readEvent = (path: string) => event({ type: "tool_call", toolName: "read", toolCallId: `escape-${path}`, input: { path } });
+    try {
+      assert.equal(operationAdvice(readEvent(join(skillsDir, "linked", "token.md")), context(), skillsDir)?.kind, "read");
+      assert.equal(operationAdvice(readEvent(join(skillsDir, "demo", "key.pem")), context(), skillsDir)?.kind, "read");
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
   });
 });

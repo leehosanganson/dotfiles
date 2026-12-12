@@ -3,7 +3,7 @@ import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-a
 const provider = "litellm";
 const fallback = "openrouter/gpt-6-luna";
 const marker = "quota-fallback-openrouter";
-const primaries = ["chatgpt/gpt-6.2-sol", "chatgpt/gpt-6-luna", "chatgpt/gpt-6.2-astra"];
+const primaries = ["chatgpt/gpt-6-luna"];
 const limit = /\b(?:429|too many requests|rate[ _-]?limit(?:ed|[ _-]exceeded)?|insufficient_quota|quota (?:exceeded|exhausted)|out of quota|monthly usage limit reached)\b/i;
 
 export default function (pi: ExtensionAPI) {
@@ -16,6 +16,10 @@ export default function (pi: ExtensionAPI) {
     !ctx.sessionManager.getEntries().some((entry) =>
       entry.type === "message" && entry.message.role === "toolResult");
   const data = (ctx: ExtensionContext) => ({ sessionId: ctx.sessionManager.getSessionId() });
+  // The fallback is billed outside the ChatGPT subscription, so say so whenever it starts.
+  const announce = (ctx: ExtensionContext) => {
+    if (ctx.hasUI) ctx.ui.notify(`ChatGPT quota exhausted; now using paid ${provider}/${fallback} for this session`, "warning");
+  };
   const switched = (ctx: ExtensionContext) => ctx.sessionManager.getEntries().some((entry) =>
     entry.type === "custom" && entry.customType === marker &&
     (entry.data as { sessionId?: string } | undefined)?.sessionId === ctx.sessionManager.getSessionId());
@@ -38,6 +42,7 @@ export default function (pi: ExtensionAPI) {
               failed.message.stopReason === "error" && limit.test(failed.message.errorMessage ?? "") &&
               canSwitch(ctx) && ctx.modelRegistry.find(provider, fallback)) {
             pi.appendEntry(marker, data(ctx));
+            announce(ctx);
             id = fallback;
           }
         }
@@ -59,6 +64,7 @@ export default function (pi: ExtensionAPI) {
     const message = entry.message;
     if (message.role !== "assistant" || message.stopReason !== "error" || message.provider !== provider ||
         !primaries.includes(message.model) || !limit.test(message.errorMessage ?? "")) return;
+    announce(ctx);
     return { continue: true, entries: [
       { type: "context_edit", targetId: entry.id, replacement: null },
       { type: "custom", customType: marker, data: data(ctx) },
