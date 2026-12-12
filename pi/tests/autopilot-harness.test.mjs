@@ -370,6 +370,8 @@ test("accepts one explicit evaluator verdict in the outcome, result, or verdict 
     "## Result\n\n**success** — No actionable findings.",
     "## Result\nDone.\n\n## Risks\nNone.\n\n**Verdict: success**",
     "Verdict: success",
+    "## Result\n\nDone — **success**. No actionable findings.",
+    "## Result\n\n**Done — success.** No actionable findings.",
   ]) assert.equal(verdictCheck(text), true, text);
   for (const text of [
     "## Result\nDone.",
@@ -378,6 +380,8 @@ test("accepts one explicit evaluator verdict in the outcome, result, or verdict 
     "```acceptance-report\n{\"manualNotes\": \"Verdict: success\"}\n```",
     "~~~\nVerdict: success\n~~~",
     "## Result\nSuccess criteria met for 3 of 5 items.",
+    "## Result\nDone — **failed** on retry after an earlier **success**.",
+    "## Result\nDone.\n\nThe old run was a **success**.",
   ]) assert.equal(verdictCheck(text), false, text);
 });
 

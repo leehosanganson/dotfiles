@@ -106,11 +106,16 @@ function syncCompletion({ index, details }, agent) {
 function verdict(final) {
   const prose = final.replace(/(```|~~~)[\s\S]*?(?:\1|$)/g, "");
   const word = "(success|failed|incomplete)\\b";
+  // The first line under "## Result" may wrap its verdict in other words, as in "Done — **success**."
+  const resultLines = [...prose.matchAll(/^##\s*Result\s*\n\s*([^\n]*)/gim)].map((match) => match[1]);
   const found = new Set([
-    new RegExp(`^###\\s*Outcome\\s*\\n\\s*\\*\\*${word}`, "gim"),
-    new RegExp(`^##\\s*Result\\s*\\n\\s*\\*\\*${word}\\*\\*`, "gim"),
-    new RegExp(`\\bVerdict\\s*:?\\s*\\*{0,2}\\s*${word}`, "gi"),
-  ].flatMap((pattern) => [...prose.matchAll(pattern)].map((match) => match[1].toLowerCase())));
+    ...[
+      new RegExp(`^###\\s*Outcome\\s*\\n\\s*\\*\\*${word}`, "gim"),
+      new RegExp(`\\bVerdict\\s*:?\\s*\\*{0,2}\\s*${word}`, "gi"),
+    ].flatMap((pattern) => [...prose.matchAll(pattern)].map((match) => match[1])),
+    ...resultLines.flatMap((line) => [...line.matchAll(/\*\*([^*]+)\*\*/g)])
+      .flatMap(([, bold]) => [...bold.matchAll(new RegExp(`\\b${word}`, "gi"))].map((match) => match[1])),
+  ].map((verdict) => verdict.toLowerCase()));
   return found.size === 1 ? [...found][0] : undefined;
 }
 
