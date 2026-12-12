@@ -20,7 +20,7 @@
       "source": {
         "source": "github",
         "repo": "leehosanganson/claude-observability-plugin",
-        "ref": "bff4042837181985ef69fde4b801707b77277318"
+        "ref": "e1d85dd56cad44a7917ae9921beb3062d4afe348"
       }
     },
     "dotfiles": {

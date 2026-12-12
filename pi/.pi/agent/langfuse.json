@@ -1,0 +1,8 @@
+{
+  "baseUrl": "https://langfuse.homelab.leehosanganson.dev",
+  "publicKeyFile": "~/.config/sops-nix/secrets/langfuse-public-key",
+  "secretKeyFile": "~/.config/sops-nix/secrets/langfuse-secret-key",
+  "userId": "ansonlee",
+  "traceName": "{repo} · {branch} · pi",
+  "mediaUploadEnabled": false
+}

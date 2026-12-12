@@ -23,7 +23,7 @@
     "npm:@juicesharp/rpiv-ask-user-question@2.16.0",
     "npm:pi-web-access@0.48.0",
     "npm:pi-subagents@0.90.0",
-    "git:github.com/leehosanganson/pi-observability-plugin@5ae75774ddf65a9d83e1e9e9f0cb19a0d01233b4",
+    "git:github.com/leehosanganson/pi-observability-plugin@6c9b07a17bda6cd2d46b29335dfd74f0fe6b35fc",
     "./system-one"
   ],
   "outputStyle": "eli5.md",
