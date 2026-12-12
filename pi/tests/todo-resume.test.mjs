@@ -138,3 +138,32 @@ test("Pi loader exposes resume and reattaches open work after a compaction-style
   assert.equal(await emit("agent_before_settle", settled), undefined);
   assert.equal((await tool.execute("resume", { action: "resume", ids: [7] }, undefined, undefined, ctx)).isError, true);
 });
+
+test("todo changes made inside codemode survive a session reload", async () => {
+  const { extensions, errors, runtime } = await loadExtensions([
+    fileURLToPath(new URL("../.pi/agent/extensions/todo.ts", import.meta.url)),
+  ], process.cwd());
+  assert.deepEqual(errors, []);
+  const saved = [];
+  runtime.appendEntry = (customType, data) => saved.push({ type: "custom", customType, data });
+  let branch = [];
+  const ctx = { mode: "tui", sessionManager: { getBranch: () => branch }, ui: { setStatus() {} } };
+  const emit = async (name, event = {}) => {
+    for (const handler of extensions[0].handlers.get(name) ?? []) await handler({ type: name, ...event }, ctx);
+  };
+  const tool = extensions[0].tools.get("todo").definition;
+  const nested = { todos: [{ id: 1, text: "Write tests", status: "done" }, { id: 2, text: "Fix bug", status: "open" }], nextId: 3 };
+  await emit("tool_result", { toolName: "todo", toolCallId: "top", details: { todos: [], nextId: 1 } });
+  assert.equal(saved.length, 0, "top-level results already carry their list");
+  await emit("tool_result", { toolName: "todo", toolCallId: "inner", parentToolCallId: "codemode-1", details: nested });
+  assert.equal(saved.length, 1);
+  branch = [
+    { type: "message", message: { role: "toolResult", toolName: "todo", details: { todos: [{ id: 1, text: "Write tests", status: "open" }], nextId: 2 } } },
+    ...saved,
+    { type: "message", message: { role: "toolResult", toolName: "codemode", details: {} } },
+  ];
+  await emit("session_start");
+  const listed = await tool.execute("list", { action: "list" }, undefined, undefined, ctx);
+  assert.deepEqual(listed.details.todos.map(({ id, status }) => [id, status]), [[1, "done"], [2, "open"]]);
+  assert.equal(listed.details.nextId, 3);
+});

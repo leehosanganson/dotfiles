@@ -104,11 +104,12 @@ export default function (pi: ExtensionAPI) {
     questionRequest = undefined;
 
     for (const entry of ctx.sessionManager.getBranch()) {
-      if (entry.type !== "message") continue;
-      const message = entry.message;
-      if (message.role !== "toolResult" || message.toolName !== "todo") continue;
-
-      const details = message.details as TodoDetails | undefined;
+      let details: TodoDetails | undefined;
+      if (entry.type === "custom" && entry.customType === "todo-state") {
+        details = entry.data as TodoDetails | undefined;
+      } else if (entry.type === "message" && entry.message.role === "toolResult" && entry.message.toolName === "todo") {
+        details = entry.message.details as TodoDetails | undefined;
+      }
       if (details) {
         todos = details.todos.map(normalizeTodo);
         nextId = details.nextId;
@@ -160,6 +161,11 @@ export default function (pi: ExtensionAPI) {
     }
   });
   pi.on("tool_result", (event) => {
+    // Calls made inside codemode never reach the transcript, so save their list for reload.
+    if (event.toolName === "todo" && event.parentToolCallId && !event.isError && event.details) {
+      const { todos: saved, nextId: savedNextId } = event.details as TodoDetails;
+      pi.appendEntry("todo-state", { todos: saved, nextId: savedNextId });
+    }
     if (event.toolName === "ask_user_question" && questionRequest?.toolCallId === event.toolCallId) {
       const saved = questionRequest;
       questionRequest = undefined;
