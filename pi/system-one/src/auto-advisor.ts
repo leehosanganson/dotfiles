@@ -16,6 +16,8 @@ import { resolveSessionProvider } from "./provider.ts";
 const MAX_TASK_CHARS = 1200;
 const MAX_OPERATION_CHARS = 1800;
 const MAX_EVALUATIONS_PER_TURN = 8;
+// The judge is a paid route, so a long session gets a hard ceiling, not only a per-turn one.
+export const MAX_EVALUATIONS_PER_SESSION = 100;
 const MAX_EDIT_ENTRIES = 8;
 const MAX_PROPOSED_CHANGE_CHARS = 4000;
 const MAX_RANKED_CANDIDATES = 20;
@@ -346,6 +348,8 @@ export function installAutomaticDecisionAdvice(
     }
   >();
   let evaluationsThisTurn = 0;
+  let evaluationsThisSession = 0;
+  let warnedCap = false;
   let generation = 0;
   // Judge calls never reach the transcript, so record their usage as session entries.
   const recordJudgeUsage = (kind: "operation" | "discovery", usage: JudgeUsage | undefined) => {
@@ -373,9 +377,38 @@ export function installAutomaticDecisionAdvice(
     return undefined;
   };
 
-  pi.on("session_start", () => {
+  // Count this session's earlier judge calls, so resuming a session does not reset the ceiling.
+  pi.on("session_start", (_event, ctx) => {
     warnedFailure = false;
+    warnedCap = false;
+    try {
+      evaluationsThisSession = ctx.sessionManager
+        .getEntries()
+        .filter((entry) => entry.type === "custom" && entry.customType === SYSTEM_ONE_USAGE_ENTRY).length;
+    } catch {
+      evaluationsThisSession = 0;
+    }
   });
+
+  const takeEvaluation = (ctx: ExtensionContext) => {
+    if (evaluationsThisTurn >= MAX_EVALUATIONS_PER_TURN) return false;
+    if (evaluationsThisSession >= MAX_EVALUATIONS_PER_SESSION) {
+      if (!warnedCap) {
+        warnedCap = true;
+        const text = `System One reached ${MAX_EVALUATIONS_PER_SESSION} paid judge calls in this session; automatic advice stays off until a new session.`;
+        try {
+          if (ctx.hasUI) ctx.ui.notify(text, "warning");
+          else process.stderr.write(`system-one: ${text}\n`);
+        } catch {
+          // The notice must never affect tool execution.
+        }
+      }
+      return false;
+    }
+    evaluationsThisTurn += 1;
+    evaluationsThisSession += 1;
+    return true;
+  };
 
   pi.on("session_shutdown", () => {
     generation += 1;
@@ -402,8 +435,7 @@ export function installAutomaticDecisionAdvice(
       )
         return;
       const advice = operationAdvice(event, ctx);
-      if (!advice || evaluationsThisTurn >= MAX_EVALUATIONS_PER_TURN) return;
-      evaluationsThisTurn += 1;
+      if (!advice || !takeEvaluation(ctx)) return;
       // Provider errors produce no advisory and never affect the original operation.
       const session = getSession();
       const evaluation = evaluate(advice, ctx).catch(() => adviceFailed(ctx));
@@ -438,8 +470,7 @@ export function installAutomaticDecisionAdvice(
           event.content,
           ctx.cwd,
         );
-        if (discovery && evaluationsThisTurn < MAX_EVALUATIONS_PER_TURN) {
-          evaluationsThisTurn += 1;
+        if (discovery && takeEvaluation(ctx)) {
           let timeout: ReturnType<typeof setTimeout> | undefined;
           const task = latestUserRequest(ctx);
           const judged = rankCandidates(

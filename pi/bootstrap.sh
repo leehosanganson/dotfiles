@@ -21,7 +21,7 @@ node -e 'const [a, b] = process.versions.node.split(".").map(Number); process.ex
   || fail "Node.js $(node --version) is too old; Pi requires 22.19 or later"
 
 if command -v "$pi_bin" >/dev/null 2>&1; then
-  pi_version="$("$pi_bin" --version </dev/null 2>/dev/null | tail -1)"
+  pi_version="$("$pi_bin" --version </dev/null 2>/dev/null | tail -1)" || fail "$pi_bin --version failed; check the pi install"
   echo "pi: $pi_version (tested with 1.6.1)"
   [[ "$pi_version" == *1.6.1* ]] || echo "warning: pi $pi_version is not the tested 1.6.1; extension APIs may differ"
 else
@@ -60,6 +60,6 @@ Next:
     pi and System One both read these, so no tracked file needs editing. If the judge fails, pi warns once.
   - First run needs network: pi installs the pinned packages from settings.json into ~/.pi/agent/npm.
     Start pi once (or run pi install) before verifying.
-  - Verify: node --test $checkout/pi/tests/portability-smoke.test.mjs
-    A skipped test means "not verified", not a pass. It needs a Git checkout.
+  - Verify: PI_REQUIRE_SMOKE=1 node --test $checkout/pi/tests/portability-smoke.test.mjs
+    With PI_REQUIRE_SMOKE=1, missing or unpinned packages fail instead of skipping. It needs a Git checkout.
 EOF

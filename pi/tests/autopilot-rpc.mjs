@@ -23,6 +23,9 @@ export async function runRpc(dir, { timeoutMs = 600_000 } = {}) {
     cwd: join(dir, "repo"), stdio: ["pipe", "pipe", "pipe"],
   });
   child.stderr.pipe(errors);
+  // If the harness exits early (for example on a signal), do not leave pi running on its own.
+  const stopChild = () => child.kill("SIGTERM");
+  process.once("exit", stopChild);
   let buffer = "";
   let failure;
   const deadline = setTimeout(() => {
@@ -39,12 +42,12 @@ export async function runRpc(dir, { timeoutMs = 600_000 } = {}) {
       try {
         const event = JSON.parse(line);
         if (event.type === "response" && event.success === false) {
-          failure = new Error(event.error ?? "RPC command failed");
+          failure = Object.assign(new Error(event.error ?? "RPC command failed"), { harness: true });
           child.stdin.end();
         }
         if (event.type === "agent_settled" && pendingRuns(readFileSync(join(dir, "parent.jsonl"), "utf8").trim().split("\n").map(JSON.parse)).size === 0) child.stdin.end();
       } catch (error) {
-        failure = error;
+        failure = Object.assign(error, { harness: true });
         child.stdin.end();
       }
     }
@@ -60,6 +63,7 @@ export async function runRpc(dir, { timeoutMs = 600_000 } = {}) {
     if (code !== 0) throw new Error(`Pi exited with ${code}`);
   } finally {
     clearTimeout(deadline);
+    process.off("exit", stopChild);
     events.end();
     errors.end();
   }

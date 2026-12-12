@@ -32,11 +32,11 @@ export default function piSystemOneExtension(pi: ExtensionAPI) {
     } catch {
       store.session = createSessionConfig({});
     }
+    // Headless pi drops ui.notify; without stderr, judge calls would silently use the fallback config.
     pi.on("session_start", (_event, ctx) => {
-      ctx.ui.notify(
-        `System One: ${message}. Ignoring saved settings; fix them or run /so config.`,
-        "warning",
-      );
+      const text = `System One: ${message}. Ignoring saved settings; fix them or run /so config.`;
+      if (ctx.hasUI) ctx.ui.notify(text, "warning");
+      else process.stderr.write(`system-one: ${text}\n`);
     });
   }
 

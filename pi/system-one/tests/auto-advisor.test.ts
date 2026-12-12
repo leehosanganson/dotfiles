@@ -10,8 +10,10 @@ import {
   formatCandidateRanking,
   installAutomaticDecisionAdvice,
   isWithinCwd,
+  MAX_EVALUATIONS_PER_SESSION,
   operationAdvice,
   shouldSurfaceAdvice,
+  SYSTEM_ONE_USAGE_ENTRY,
   type AdviceResult,
 } from "../src/auto-advisor.ts";
 import { createSessionConfig } from "../src/config.ts";
@@ -331,6 +333,35 @@ describe("automatic System One failure notice", () => {
       process.stderr.write = original;
     }
     assert.equal(written.filter((line) => /^system-one: System One advice is unavailable/.test(line)).length, 1);
+  });
+});
+
+describe("judge calls per session", () => {
+  const bash = (id: string) => ({ type: "tool_call", toolName: "bash", toolCallId: id, input: { command: "sudo apt update" } });
+
+  it("stops automatic judge calls at the session cap, warns once, and keeps the count across a resume", async () => {
+    const { pi, handlers } = recordingPi();
+    let calls = 0;
+    const judge = async () => { calls += 1; return undefined; };
+    const notices: string[] = [];
+    const entries: unknown[] = [];
+    const ctx = { ...context(), hasUI: true, ui: { notify: (text: string) => notices.push(text) },
+      sessionManager: { ...context().sessionManager, getEntries: () => entries } };
+    installAutomaticDecisionAdvice(pi as never, () => createSessionConfig({}), judge as never, judge as never);
+    handlers.session_start?.({ type: "session_start" } as never, ctx as never);
+    for (let i = 0; i < MAX_EVALUATIONS_PER_SESSION + 5; i += 1) {
+      if (i % 8 === 0) handlers.turn_start?.({ type: "turn_start" } as never, ctx as never);
+      handlers.tool_call?.(bash(`call-${i}`) as never, ctx as never);
+    }
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(calls, MAX_EVALUATIONS_PER_SESSION);
+    assert.equal(notices.length, 1);
+    assert.match(notices[0], /judge calls/);
+    for (let i = 0; i < MAX_EVALUATIONS_PER_SESSION; i += 1) entries.push({ type: "custom", customType: SYSTEM_ONE_USAGE_ENTRY, data: {} });
+    handlers.session_start?.({ type: "session_start" } as never, ctx as never);
+    handlers.turn_start?.({ type: "turn_start" } as never, ctx as never);
+    handlers.tool_call?.(bash("after-resume") as never, ctx as never);
+    assert.equal(calls, MAX_EVALUATIONS_PER_SESSION);
   });
 });
 

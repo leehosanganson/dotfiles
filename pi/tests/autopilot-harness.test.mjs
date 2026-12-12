@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -983,3 +983,72 @@ test("an incomplete run keeps the spend its readable trace recorded, and that sp
   assert.deepEqual(summary.excludedUsage, {});
 });
 
+
+test("a moved or copied run folder reads its children from its own parent tree", () => {
+  const notice = { runId: "worker-1", sessionLabel: "Session file", sessionValue: "/old/place/run/parent/worker-1/run-0/session.jsonl" };
+  assert.equal(harness.childSessionPath("/new/place/run", notice), "/new/place/run/parent/worker-1/run-0/session.jsonl");
+  assert.equal(harness.childSessionPath("/new/place/run", { runId: "w2", sessionLabel: "Session file" }), "/new/place/run/parent/w2/run-0/session.jsonl");
+  const async = { runId: "w3", sessionLabel: "Session file", sessionValue: "/tmp/async/w3/session.jsonl" };
+  assert.equal(harness.childSessionPath("/new/place/run", async), "/tmp/async/w3/session.jsonl");
+});
+
+test("forced-skill runs are grouped apart from ordinary runs", () => {
+  const setup = { pi: "1.6.1", config: { commit: "abcdef1234567", dirty: false } };
+  const run = (dir, forced) => ({ name: "bug", caseVersion: "c0ffee000000", setup, forced, dir, status: "pass", notes: [],
+    checks: [{ name: "c", ok: true }], usage: {} });
+  const lines = formatSummary([run("/runs/a", false), run("/runs/b", true)]).join("\n");
+  assert.match(lines, /^bug \(case c0ffee0, pi 1\.6\.1, config abcdef1\): 1\/1 /m);
+  assert.match(lines, /^bug \(case c0ffee0, pi 1\.6\.1, config abcdef1, forced skill\): 1\/1 /m);
+});
+
+function fakePi(t, script) {
+  const root = mkdtempSync(join(tmpdir(), "fake-pi-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  mkdirSync(join(root, "bin"));
+  writeFileSync(join(root, "bin", "pi"), `#!${process.execPath}\nif (process.argv.includes("--version")) { console.log("1.6.1"); process.exit(0); }\n${script}\n`, { mode: 0o755 });
+  return { root, env: { ...process.env, PATH: `${join(root, "bin")}:${process.env.PATH}`, PI_AUTOPILOT_RUNS: join(root, "runs"), PI_CODING_AGENT_DIR: join(root, "agent") } };
+}
+
+test("a harness-side RPC error saves the run as incomplete, not as an agent failure", (t) => {
+  const { root, env } = fakePi(t, `process.stdin.once("data", () => process.stdout.write(JSON.stringify({ type: "response", success: false, error: "unknown command" }) + "\\n"));
+process.stdin.on("end", () => process.exit(0));`);
+  const result = spawnSync(process.execPath, [new URL("./autopilot-harness.mjs", import.meta.url).pathname, "run-rpc", "plan-only"],
+    { encoding: "utf8", timeout: 30_000, env });
+  assert.match(result.stdout, /^REASON harness error: unknown command$/m, result.stdout + result.stderr);
+  assert.match(result.stdout, /^STATUS incomplete$/m);
+  const dir = result.stdout.match(/^Run directory: (.+)$/m)[1];
+  assert.ok(dir.startsWith(root));
+  assert.equal(JSON.parse(readFileSync(join(dir, "grade.json"), "utf8")).status, "incomplete");
+});
+
+test("an interrupted run-rpc saves an incomplete grade before exiting", async (t) => {
+  const { env } = fakePi(t, "setInterval(() => {}, 1000);");
+  const child = spawn(process.execPath, [new URL("./autopilot-harness.mjs", import.meta.url).pathname, "run-rpc", "plan-only"], { env });
+  let stdout = "";
+  child.stdout.on("data", (data) => {
+    stdout += data;
+    if (/^Grade: /m.test(stdout) && !child.killed) setTimeout(() => child.kill("SIGINT"), 200);
+  });
+  const code = await new Promise((resolve) => child.once("close", resolve));
+  assert.notEqual(code, 0);
+  const dir = stdout.match(/^Run directory: (.+)$/m)[1];
+  const grade = JSON.parse(readFileSync(join(dir, "grade.json"), "utf8"));
+  assert.equal(grade.status, "incomplete");
+  assert.match(grade.reason, /interrupted by SIGINT/);
+  const left = spawnSync("pgrep", ["-f", join(dir, "parent.jsonl")], { encoding: "utf8" });
+  assert.equal(left.stdout.trim(), "", "pi must not outlive an interrupted harness");
+});
+
+test("a run whose notified child left no trace is incomplete, with a note", (t) => {
+  const dir = prepare("plan-only");
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  writeFileSync(join(dir, "parent.jsonl"), [
+    { type: "session", id: "s" },
+    { type: "message", id: "u", parentId: "s", message: { role: "user", content: "plan it" } },
+    { type: "custom", id: "n", parentId: "u", customType: "subagent-notify", details: { runs: [{ agent: "explorer", runId: "gone-1", status: "completed" }] } },
+  ].map((line) => JSON.stringify(line)).join("\n"));
+  const grade = gradeRun(dir);
+  assert.equal(grade.status, "incomplete");
+  assert.match(grade.reason, /child trace missing for gone-1/);
+  assert.ok(grade.notes.includes("child gone-1 trace missing or unreadable"));
+});

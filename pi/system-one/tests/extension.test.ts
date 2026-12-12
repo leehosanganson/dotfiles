@@ -41,6 +41,7 @@ describe("extension resources", () => {
       handlers.session_start[0]?.(
         { reason: "startup" } as never,
         {
+          hasUI: true,
           ui: {
             notify: (message: string) => {
               warning = message;
@@ -50,6 +51,24 @@ describe("extension resources", () => {
       );
       assert.match(warning, /Ignoring saved settings/);
       assert.doesNotMatch(warning, /Bearer|secret-token/);
+      // Headless pi drops ui.notify, so the same warning must reach stderr.
+      const written: string[] = [];
+      const original = process.stderr.write;
+      process.stderr.write = ((chunk: string) => {
+        written.push(String(chunk));
+        return true;
+      }) as typeof process.stderr.write;
+      try {
+        handlers.session_start[0]?.(
+          { reason: "startup" } as never,
+          { hasUI: false, ui: { notify: () => {} } } as never,
+        );
+      } finally {
+        process.stderr.write = original;
+      }
+      assert.equal(written.length, 1);
+      assert.match(written[0], /^system-one: System One: .*Ignoring saved settings/);
+      assert.doesNotMatch(written[0], /Bearer|secret-token/);
     } finally {
       if (previous === undefined) delete process.env.PI_CODING_AGENT_DIR;
       else process.env.PI_CODING_AGENT_DIR = previous;

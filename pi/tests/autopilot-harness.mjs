@@ -433,16 +433,23 @@ export function loadChildTrace(dir, { runId, sessionLabel, sessionValue, asyncDi
   } catch { /* No readable, valid child trace within an allowed root. */ }
 }
 
+// A trace stores absolute child paths; a moved or copied run folder must read its own parent/ tree.
+export function childSessionPath(dir, { runId, sessionValue }) {
+  const retained = sessionValue?.match(/\/parent\/([a-zA-Z0-9_-]+)\/(.+)$/);
+  if (retained) return join(dir, "parent", retained[1], retained[2]);
+  return sessionValue ?? join(dir, "parent", runId, "run-0", "session.jsonl");
+}
+
 const infraError = /\b(?:429|5\d\d)\b|connection|timed? ?out|ECONN|rate.?limit|quota|overloaded|no available server|fetch failed/i;
 
 export function gradeRun(target) {
   const dir = resolve(target);
-  const { name, caseVersion, setup, baseline, prompt } = JSON.parse(readFileSync(join(dir, "run.json"), "utf8"));
+  const { name, caseVersion, setup, baseline, prompt, forced = false } = JSON.parse(readFileSync(join(dir, "run.json"), "utf8"));
   if (!Object.hasOwn(cases, name)) throw new Error(`Unknown case: ${name}`);
   const entries = readTrace(join(dir, "parent.jsonl"));
   const child = (notice) => loadChildTrace(dir, {
     ...notice, runId: notice.sessionValue?.match(/\/parent\/([a-zA-Z0-9_-]+)\//)?.[1] ?? notice.runId,
-    sessionValue: notice.sessionValue ?? join(dir, "parent", notice.runId, "run-0", "session.jsonl"),
+    sessionValue: childSessionPath(dir, notice),
   });
   const repo = join(dir, "repo");
   const changed = new Set(git(repo, "diff", "--name-only", baseline, "HEAD").split("\n").filter(Boolean));
@@ -456,8 +463,11 @@ export function gradeRun(target) {
     ...actions.filter(({ name }) => name === "subagent").map(({ details }) => details?.runId)].filter(Boolean));
   // A resumed child keeps its session file, so count each session once.
   const sessions = new Set();
-  const children = [...runIds].map((runId) => child(notices.find((notice) => notice.runId === runId) ??
-    { runId, sessionLabel: "Session file" })).filter((trace) => {
+  const loaded = [...runIds].map((runId) => [runId, child(notices.find((notice) => notice.runId === runId) ??
+    { runId, sessionLabel: "Session file" })]);
+  // A child that ran but left no readable trace makes the process checks unreliable, so the run cannot be graded.
+  const missing = loaded.filter(([, trace]) => !trace).map(([runId]) => runId);
+  const children = loaded.map(([, trace]) => trace).filter((trace) => {
     const id = trace?.find((entry) => entry.type === "session")?.id ?? JSON.stringify(trace?.[0]);
     if (!trace || sessions.has(id)) return false;
     sessions.add(id);
@@ -472,9 +482,12 @@ export function gradeRun(target) {
   // Unverifiable only when the run would pass every check had its uncaptured test runs passed.
   const uncaptured = !checks.every(({ ok }) => ok) &&
     [...gradeTrace(entries, cases[name], child, prompt, { committed, countUncaptured: true }), ...repoChecks].every(({ ok }) => ok);
-  const status = gradeStatus(checks, { infra: infra.length > 0, uncaptured });
-  const reason = status === "unverifiable" ? "fixture test output was redirected to a file and not captured" : undefined;
-  return { name, caseVersion, grader: graderVersion, setup, status, checks, notes: [...infra, ...notes], usage: summarizeUsage(traces), reason };
+  const graded = gradeStatus(checks, { infra: infra.length > 0, uncaptured });
+  const status = missing.length && graded !== "pass" && graded !== "infra" ? "incomplete" : graded;
+  const reason = status === "incomplete" ? `child trace missing for ${missing.join(", ")}` :
+    status === "unverifiable" ? "fixture test output was redirected to a file and not captured" : undefined;
+  return { name, caseVersion, grader: graderVersion, setup, forced, status, checks,
+    notes: [...infra, ...notes, ...missing.map((runId) => `child ${runId} trace missing or unreadable`)], usage: summarizeUsage(traces), reason };
 }
 
 // grade.json is the latest grade; keep each grader's result so a regrade does not erase history.
@@ -490,24 +503,28 @@ function saveGrade(dir) {
 }
 
 // A run whose trace cannot be graded, such as one killed before it wrote a session, still counts as a non-pass.
+export function saveIncomplete(dir, reason) {
+  const { name, caseVersion, setup, forced = false } = JSON.parse(readFileSync(join(dir, "run.json"), "utf8"));
+  // Keep whatever spend the parent trace recorded, so a failed run does not look free.
+  let usage = {};
+  try { usage = summarizeUsage([readEntries(join(dir, "parent.jsonl"))]); } catch { /* No readable parent trace. */ }
+  return writeGrade(dir, { name, caseVersion, grader: graderVersion, setup, forced, status: "incomplete", checks: [], notes: [], usage, reason });
+}
+
 export function saveGradeOrIncomplete(dir) {
   try {
     return saveGrade(dir);
   } catch (error) {
-    const { name, caseVersion, setup } = JSON.parse(readFileSync(join(dir, "run.json"), "utf8"));
-    // Keep whatever spend the parent trace recorded, so a failed run does not look free.
-    let usage = {};
-    try { usage = summarizeUsage([readEntries(join(dir, "parent.jsonl"))]); } catch { /* No readable parent trace. */ }
-    return writeGrade(dir, { name, caseVersion, grader: graderVersion, setup, status: "incomplete", checks: [], notes: [], usage,
-      reason: `cannot grade: ${error.message.split("\n")[0]}` });
+    return saveIncomplete(dir, `cannot grade: ${error.message.split("\n")[0]}`);
   }
 }
 
 // Runs are comparable only with the same case, pi version, and agent config.
-function groupLabel({ name, caseVersion, grader, setup }) {
+function groupLabel({ name, caseVersion, grader, setup, forced }) {
   if (!caseVersion && !setup) return name;
   const config = setup?.config ? `${setup.config.commit.slice(0, 7)}${setup.config.dirty ? `+${setup.config.dirty.slice(0, 6)}` : ""}` : "?";
-  return `${name} (case ${caseVersion?.slice(0, 7) ?? "?"}, pi ${setup?.pi ?? "?"}, config ${config}${grader ? `, grader ${grader.slice(0, 7)}` : ""})`;
+  // A forced skill load tests follow-through, not discovery, so it is a different experiment.
+  return `${name} (case ${caseVersion?.slice(0, 7) ?? "?"}, pi ${setup?.pi ?? "?"}, config ${config}${grader ? `, grader ${grader.slice(0, 7)}` : ""}${forced ? ", forced skill" : ""})`;
 }
 
 function addUsage(into, usage) {
@@ -627,10 +644,22 @@ async function main([command, target, option]) {
     console.log(`Grade: node ${import.meta.filename} grade ${dir}`);
     if (command === "run-rpc") {
       const { runRpc } = await import("./autopilot-rpc.mjs");
+      // An interrupted run would otherwise leave no grade and drop out of the summary.
+      const interrupted = (signal) => {
+        printGrade(saveIncomplete(dir, `interrupted by ${signal}`));
+        process.exit(130);
+      };
+      for (const signal of ["SIGINT", "SIGTERM"]) process.once(signal, interrupted);
+      let harnessError;
       try {
         await runRpc(dir);
+      } catch (error) {
+        // A failed RPC command or unreadable event is the harness's fault, not the agent's.
+        if (!error.harness) throw error;
+        harnessError = error;
       } finally {
-        printGrade(saveGradeOrIncomplete(dir));
+        for (const signal of ["SIGINT", "SIGTERM"]) process.off(signal, interrupted);
+        printGrade(harnessError ? saveIncomplete(dir, `harness error: ${harnessError.message.split("\n")[0]}`) : saveGradeOrIncomplete(dir));
       }
     }
     if (command === "run") {
