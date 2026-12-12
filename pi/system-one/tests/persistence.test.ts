@@ -76,6 +76,10 @@ it("validates declared default references and safe HTTP provider config", () => 
       providers,
     });
 
+    const withEnv = { litellm: { ...providers.litellm, apiKeyEnv: "LITELLM_API_KEY", baseUrlEnv: "LITELLM_BASE_URL" } };
+    saveStoredConfig(path, { mode: "model", default: declaration, providers: withEnv });
+    assert.deepEqual(loadStoredConfig(path), { mode: "model", default: declaration, providers: withEnv });
+
     writeFileSync(path, JSON.stringify({
       default: declaration,
       providers: { ...providers, litellm: { ...providers.litellm, models: [{ id: "different" }] } },
@@ -87,6 +91,8 @@ it("validates declared default references and safe HTTP provider config", () => 
       { default: declaration, providers: { ...providers, litellm: { ...providers.litellm, models: [{ id: "different" }] } } },
       { default: declaration, providers: { litellm: { ...providers.litellm, baseUrl: "file:///tmp/api-key" } } },
       { default: declaration, providers: { litellm: { ...providers.litellm, baseUrl: "https://user:secret@example.com" } } },
+      { default: declaration, providers: { litellm: { ...providers.litellm, apiKeyEnv: "not a name" } } },
+      { default: declaration, providers: { litellm: { ...providers.litellm, baseUrlEnv: 3 } } },
     ]) {
       assert.throws(
         () => saveStoredConfig(path, invalid),

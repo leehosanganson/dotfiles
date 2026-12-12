@@ -292,6 +292,48 @@ describe("automatic System One usage recording", () => {
   });
 });
 
+describe("automatic System One failure notice", () => {
+  const failing = async () => { throw new Error("Configured System One model request failed"); };
+  const bash = (id: string) => ({ type: "tool_call", toolName: "bash", toolCallId: id, input: { command: "sudo apt update" } });
+  const settle = (handlers: Record<string, (event: never, ctx: never) => unknown>, id: string, ctx: unknown) =>
+    handlers.tool_result?.({ type: "tool_result", toolName: "bash", toolCallId: id, input: bash(id).input, content: [{ type: "text", text: "ok" }], isError: false } as never, ctx as never);
+
+  it("warns once per session when judge calls fail, and again after a new session starts", async () => {
+    const { pi, handlers } = recordingPi();
+    const notices: string[] = [];
+    const ctx = { ...context(), hasUI: true, ui: { notify: (text: string, level: string) => notices.push(`${level}: ${text}`) } };
+    installAutomaticDecisionAdvice(pi as never, () => createSessionConfig({}), failing, failing);
+    for (const id of ["fail-1", "fail-2"]) {
+      handlers.tool_call?.(bash(id) as never, ctx as never);
+      await settle(handlers, id, ctx);
+    }
+    assert.equal(notices.length, 1);
+    assert.match(notices[0], /^warning: System One advice is unavailable/);
+    assert.match(notices[0], /\/so off/);
+    handlers.session_start?.({ type: "session_start" } as never, ctx as never);
+    handlers.tool_call?.(bash("fail-3") as never, ctx as never);
+    await settle(handlers, "fail-3", ctx);
+    assert.equal(notices.length, 2);
+  });
+
+  it("writes the notice to stderr without a UI and keeps tool results unchanged", async () => {
+    const { pi, handlers } = recordingPi();
+    const written: string[] = [];
+    const original = process.stderr.write;
+    process.stderr.write = ((chunk: string) => { written.push(String(chunk)); return true; }) as typeof process.stderr.write;
+    try {
+      installAutomaticDecisionAdvice(pi as never, () => createSessionConfig({}), failing, failing);
+      const ctx = { ...context(), hasUI: false };
+      handlers.tool_call?.(bash("headless") as never, ctx as never);
+      const result = await settle(handlers, "headless", ctx);
+      assert.equal(result, undefined);
+    } finally {
+      process.stderr.write = original;
+    }
+    assert.equal(written.filter((line) => /^system-one: System One advice is unavailable/.test(line)).length, 1);
+  });
+});
+
 describe("agent skill file reads", () => {
   it("skips judging reads inside the agent skills directory and still judges other out-of-workspace reads", () => {
     const root = mkdtempSync(join(tmpdir(), "system-one-skills-"));

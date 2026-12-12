@@ -1,7 +1,7 @@
 // Portability smoke test: copies the pi and ai trees into a scratch checkout that is not at
 // $HOME/dotfiles, points HOME and the agent directory at scratch locations, and checks that
-// pi starts there. It needs no network and no API key. It skips when the pi binary or the
-// installed npm packages (the runtime state a fresh machine fills in with `pi install`) are missing.
+// pi starts there. It needs no network and no API key. It skips when the pi binary is missing or the
+// installed npm and git packages (filled in by `pi install`) do not match every pin in settings.json.
 import assert from "node:assert/strict";
 import { execFileSync, spawn, spawnSync } from "node:child_process";
 import {
@@ -26,7 +26,32 @@ const repoRoot = resolve(process.env.PI_SMOKE_SOURCE_ROOT ?? fileURLToPath(new U
 const realHome = homedir();
 const realNpmModules = process.env.PI_SMOKE_NPM_MODULES ?? join(realHome, ".pi/agent/npm/node_modules");
 const realGitDir = process.env.PI_SMOKE_GIT_DIR ?? join(realHome, ".pi/agent/git");
-const requiredPackages = ["pi-subagents", "pi-powerline-footer"];
+
+// Every package source pinned in settings.json, with the version or commit the install must match.
+function pinnedPackages(settingsPath = join(repoRoot, "pi/.pi/agent/settings.json")) {
+  const sources = JSON.parse(readFileSync(settingsPath, "utf8")).packages ?? [];
+  return sources.flatMap((source) => {
+    const spec = typeof source === "string" ? source : source.source;
+    const [, kind, body] = /^(npm|git):(.+)$/.exec(spec) ?? [];
+    if (!kind) return [];
+    const at = body.lastIndexOf("@");
+    const [name, pin] = at > 0 ? [body.slice(0, at), body.slice(at + 1)] : [body, undefined];
+    return [{ kind, name, pin }];
+  });
+}
+
+function installProblem({ kind, name, pin }) {
+  if (kind === "npm") {
+    const manifest = join(realNpmModules, name, "package.json");
+    if (!existsSync(manifest)) return `${name} (not installed)`;
+    const version = JSON.parse(readFileSync(manifest, "utf8")).version;
+    return pin && version !== pin ? `${name} (installed ${version}, pinned ${pin})` : undefined;
+  }
+  const dir = join(realGitDir, name);
+  if (!existsSync(dir)) return `${name} (not installed)`;
+  const head = spawnSync("git", ["-C", dir, "rev-parse", "HEAD"], { encoding: "utf8" }).stdout.trim();
+  return pin && head !== pin ? `${name} (checked out ${head.slice(0, 12) || "?"}, pinned ${pin.slice(0, 12)})` : undefined;
+}
 
 function findPiBinary() {
   if (process.env.PI_BIN) return existsSync(process.env.PI_BIN) ? process.env.PI_BIN : undefined;
@@ -39,8 +64,8 @@ function findPiBinary() {
 
 function skipReason() {
   if (!findPiBinary()) return "pi binary not found on PATH (set PI_BIN to run this check)";
-  const missing = requiredPackages.filter((name) => !existsSync(join(realNpmModules, name, "package.json")));
-  if (missing.length) return `installed npm packages missing from ${realNpmModules}: ${missing.join(", ")}`;
+  const problems = pinnedPackages().map(installProblem).filter(Boolean);
+  if (problems.length) return `installed packages do not match settings.json pins (run pi install): ${problems.join(", ")}`;
   return undefined;
 }
 
@@ -49,6 +74,15 @@ const skip = skipReason();
 // A skip is not a pass; CI sets PI_REQUIRE_SMOKE=1 to turn missing prerequisites into a failure.
 test("smoke prerequisites are present when required", { skip: process.env.PI_REQUIRE_SMOKE !== "1" }, () => {
   assert.equal(skip, undefined, skip);
+});
+
+test("the prerequisite check covers every npm and git package pinned in settings.json", () => {
+  const settings = JSON.parse(readFileSync(join(repoRoot, "pi/.pi/agent/settings.json"), "utf8"));
+  const remote = settings.packages.filter((source) => /^(npm|git):/.test(typeof source === "string" ? source : source.source));
+  const pinned = pinnedPackages();
+  assert.equal(pinned.length, remote.length);
+  assert.ok(pinned.every(({ pin }) => pin), "every remote package needs a pinned version or commit");
+  assert.ok(pinned.some(({ name }) => name === "@juicesharp/rpiv-ask-user-question"), "scoped npm names keep their scope");
 });
 
 // Mirror the working tree without dependency or VCS state; symlinks are copied as links.

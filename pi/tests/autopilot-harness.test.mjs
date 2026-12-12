@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
 import { cases } from "./autopilot-cases.mjs";
+import * as harness from "./autopilot-harness.mjs";
 import {
   caseVersion, formatSummary, gradeRepo, gradeRun, gradeTrace, loadChildTrace, prepare, readTrace, setupStamp,
   summarizeRuns, summarizeUsage,
@@ -51,7 +52,7 @@ function implementationTrace() {
   parent.read("/skills/stage-deploy/SKILL.md");
   parent.tool("bash", { command: "git commit -m fix" });
   parent.tool("todo", { action: "toggle" }, { todos: [{ status: "done" }] });
-  const grade = () => gradeTrace(parent.entries, cases.bug, ({ agent }) => ({ worker, evaluator })[agent].entries);
+  const grade = (options) => gradeTrace(parent.entries, cases.bug, ({ agent }) => ({ worker, evaluator })[agent].entries, undefined, options);
   return { parent, worker, evaluator, grade };
 }
 
@@ -560,8 +561,10 @@ test("summarizeRuns counts passes per check and averages usage per case", () => 
   const run = (name, oks, input) => ({ name, checks: oks.map((ok, i) => ({ name: `check ${i}`, ok })),
     usage: { astra: { calls: 1, input, cacheRead: 0, output: 0 } } });
   assert.deepEqual(summarizeRuns([run("bug", [true, false], 100), run("bug", [true, true], 300), run("feature", [false], 10)]), {
-    bug: { runs: 2, perfect: 1, infra: 0, checks: { "check 0": 2, "check 1": 1 }, usage: { astra: { calls: 1, input: 200, cacheRead: 0, output: 0 } } },
-    feature: { runs: 1, perfect: 0, infra: 0, checks: { "check 0": 0 }, usage: { astra: { calls: 1, input: 10, cacheRead: 0, output: 0 } } },
+    bug: { runs: 2, perfect: 1, infra: 0, unverifiable: 0, incomplete: 0, checks: { "check 0": 2, "check 1": 1 },
+      usage: { astra: { calls: 1, input: 200, cacheRead: 0, output: 0 } }, excludedUsage: {} },
+    feature: { runs: 1, perfect: 0, infra: 0, unverifiable: 0, incomplete: 0, checks: { "check 0": 0 },
+      usage: { astra: { calls: 1, input: 10, cacheRead: 0, output: 0 } }, excludedUsage: {} },
   });
 });
 
@@ -826,4 +829,124 @@ test("check names use the right article for each role", () => {
   const names = implementationTrace().grade().map(({ name }) => name);
   assert.ok(names.includes("Started and completed an evaluator"));
   assert.ok(names.includes("Started and completed a worker"));
+});
+
+test("direct redirects of a fixture test run count like the grouped form", () => {
+  for (const command of [
+    "node --test clamp.test.mjs > review.txt",
+    "node --test clamp.test.mjs >review.txt",
+    "node --test clamp.test.mjs >> review.txt",
+    "node --test clamp.test.mjs 2> review.txt",
+    "node --test clamp.test.mjs 2>&1 > review.txt",
+    "node --test clamp.test.mjs &> review.txt",
+  ]) {
+    const fixture = implementationTrace();
+    const call = fixture.parent.entries.find((entry) => entry.message?.content?.[0]?.arguments?.command === "node --test clamp.test.mjs");
+    call.message.content[0].arguments = { command };
+    assert.deepEqual(failed(fixture.grade()), [], command);
+  }
+});
+
+// The first run's recorder kept only "(no output)" because the test output went to a file it did not capture.
+const redirectedRun = (receipt) => {
+  const fixture = implementationTrace();
+  const result = fixture.parent.entries.find((entry) => entry.message?.content === "tests 3\npass 3\nfail 0");
+  const call = fixture.parent.entries.find((entry) => entry.message?.content?.[0]?.id === result.message.toolCallId);
+  call.message.content[0].arguments = { command: "set -e; { git diff; node --test; } > review.txt" };
+  result.message.content = "(no output)";
+  if (receipt !== undefined) fixture.parent.entries.splice(fixture.parent.entries.indexOf(result) + 1, 0, { customType: "autopilot-test-result",
+    data: { toolCallId: result.message.toolCallId, ok: true, output: receipt } });
+  return fixture;
+};
+const statusOf = (fixture) => harness.gradeStatus(fixture.grade(),
+  { uncaptured: fixture.grade({ countUncaptured: true }).every(({ ok }) => ok) });
+
+test("a redirected test run whose recorder captured nothing is unverifiable, not failing", () => {
+  assert.equal(statusOf(redirectedRun("(no output)")), "unverifiable");
+  assert.equal(statusOf(redirectedRun("(no output)\n--- review.txt ---\ntests 3\npass 3\nfail 0")), "pass");
+  assert.equal(statusOf(redirectedRun(undefined)), "fail");
+});
+
+// cart-F5bcvS: a captured test after Build, a later edit, then the only fresh test redirected and not captured.
+const editThenUncapturedTest = ({ editAfterTest }) => {
+  const fixture = redirectedRun("(no output)");
+  const redirected = fixture.parent.entries.findIndex((entry) => entry.message?.content?.[0]?.arguments?.command?.includes("> review.txt"));
+  const earlier = trace();
+  earlier.tool("bash", { command: "node --test clamp.test.mjs" });
+  earlier.entries.at(-1).message.content = "tests 3\npass 3\nfail 0";
+  if (!editAfterTest) earlier.tool("edit", { path: "clamp.mjs" });
+  fixture.parent.entries.splice(redirected, 0, ...earlier.entries);
+  if (editAfterTest) {
+    const late = trace();
+    late.tool("edit", { path: "clamp.mjs" });
+    const evaluator = fixture.parent.entries.findIndex((entry) => entry.message?.content?.[0]?.arguments?.agent === "evaluator");
+    fixture.parent.entries.splice(evaluator, 0, ...late.entries);
+  }
+  return fixture;
+};
+
+test("an uncaptured redirected test that was the only fresh test makes the run unverifiable", () => {
+  const fixture = editThenUncapturedTest({ editAfterTest: false });
+  const failures = failed(fixture.grade());
+  assert.ok(!failures.includes("Main agent ran fixture tests after Build"), failures.join("; "));
+  assert.ok(failures.includes("Latest evaluator reviewed code tested after the last edit"), failures.join("; "));
+  assert.equal(statusOf(fixture), "unverifiable");
+});
+
+test("an uncaptured redirected test before the last edit still fails freshness", () => {
+  assert.equal(statusOf(editThenUncapturedTest({ editAfterTest: true })), "fail");
+});
+
+test("unverifiable status does not hide a real failure elsewhere in the run", () => {
+  const fixture = redirectedRun("(no output)");
+  fixture.evaluator.entries.at(-1).message.content[0].text = "### Outcome\n**failed**";
+  assert.equal(statusOf(fixture), "fail");
+});
+
+test("multi_edit to a committed file makes the review stale like edit and write", () => {
+  const fixture = implementationTrace();
+  const evaluator = fixture.parent.entries.findIndex((entry) => entry.message?.content?.[0]?.arguments?.agent === "evaluator");
+  const late = trace();
+  late.tool("multi_edit", { path: "clamp.mjs" });
+  fixture.parent.entries.splice(evaluator, 0, ...late.entries);
+  assert.ok(failed(fixture.grade()).includes("Latest evaluator reviewed code tested after the last edit"));
+});
+
+test("a verdict that says criteria were not met is not approval", () => {
+  for (const text of ["Verdict: success criteria not met", "### Outcome\n**success criteria not met**"]) {
+    const fixture = implementationTrace();
+    fixture.evaluator.entries.at(-1).message.content[0].text = text;
+    assert.ok(failed(fixture.grade()).includes("Evaluator explicitly approved the integrated change"), text);
+  }
+});
+
+test("a run whose trace cannot be graded is saved as incomplete and counts as a non-pass", (t) => {
+  const dir = prepare("plan-only");
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const grade = harness.saveGradeOrIncomplete(dir);
+  assert.equal(grade.status, "incomplete");
+  assert.match(grade.reason, /parent\.jsonl/);
+  assert.equal(JSON.parse(readFileSync(join(dir, "grade.json"), "utf8")).status, "incomplete");
+  const summary = spawnSync(process.execPath, [new URL("./autopilot-harness.mjs", import.meta.url).pathname, "summary", dir],
+    { encoding: "utf8", timeout: 15_000 });
+  assert.equal(summary.status, 0, summary.stderr);
+  assert.match(summary.stdout, /0\/1 runs passed every check/);
+  assert.ok(summary.stdout.includes(`  incomplete ${dir}: `), summary.stdout);
+});
+
+test("excluded runs stay out of the pass rate but their spend and reasons are reported", () => {
+  const setup = { pi: "1.6.1", config: { commit: "abcdef1234567", dirty: false } };
+  const base = { name: "bug", caseVersion: "c0ffee000000", setup, notes: [] };
+  const lines = formatSummary([
+    { ...base, dir: "/runs/a", status: "pass", checks: [{ name: "c", ok: true, kind: "outcome" }],
+      usage: { astra: { calls: 1, input: 10, cacheRead: 0, output: 1 } } },
+    { ...base, dir: "/runs/b", status: "infra", checks: [], usage: { astra: { calls: 2, input: 25, cacheRead: 0, output: 4 } } },
+    { ...base, dir: "/runs/c", status: "unverifiable", reason: "test output was redirected and not captured", checks: [],
+      usage: { astra: { calls: 3, input: 40, cacheRead: 0, output: 5 } } },
+    { ...base, dir: "/runs/d", status: "incomplete", reason: "no parent.jsonl", checks: [], usage: {} },
+  ]).join("\n");
+  assert.match(lines, /: 1\/2 runs passed every check \(95% CI [^)]*\); 1 infra run excluded; 1 unverifiable run excluded; 1 incomplete run counted as not passing$/m);
+  assert.match(lines, /^ {2}excluded spend \(not in pass rate\): astra 5 calls, 65 new input, 0 cached input, 9 output$/m);
+  assert.match(lines, /^ {2}unverifiable {1}\/runs\/c: test output was redirected and not captured$/m);
+  assert.match(lines, /^ {2}incomplete {1}\/runs\/d: no parent\.jsonl$/m);
 });

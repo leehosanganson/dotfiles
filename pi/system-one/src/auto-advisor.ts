@@ -357,6 +357,26 @@ export function installAutomaticDecisionAdvice(
     }
   };
 
+  // A missing key or unreachable judge would otherwise disable advice silently.
+  let warnedFailure = false;
+  const adviceFailed = (ctx: ExtensionContext) => {
+    if (warnedFailure) return undefined;
+    warnedFailure = true;
+    const text =
+      "System One advice is unavailable (the judge request failed); tools still run without advice. Check the judge key and endpoint, or run /so off.";
+    try {
+      if (ctx.hasUI) ctx.ui.notify(text, "warning");
+      else process.stderr.write(`system-one: ${text}\n`);
+    } catch {
+      // The notice must never affect tool execution.
+    }
+    return undefined;
+  };
+
+  pi.on("session_start", () => {
+    warnedFailure = false;
+  });
+
   pi.on("session_shutdown", () => {
     generation += 1;
     pending.clear();
@@ -386,7 +406,7 @@ export function installAutomaticDecisionAdvice(
       evaluationsThisTurn += 1;
       // Provider errors produce no advisory and never affect the original operation.
       const session = getSession();
-      const evaluation = evaluate(advice, ctx).catch(() => undefined);
+      const evaluation = evaluate(advice, ctx).catch(() => adviceFailed(ctx));
       void evaluation.then((judgment) => recordJudgeUsage("operation", judgment?.usage));
       pending.set(event.toolCallId, {
         session,
@@ -427,7 +447,7 @@ export function installAutomaticDecisionAdvice(
             discovery.candidates,
             discovery.query,
             ctx,
-          ).catch(() => undefined);
+          ).catch(() => adviceFailed(ctx));
           void judged.then((judgment) => recordJudgeUsage("discovery", judgment?.usage));
           const scores = await Promise.race([
             judged.then((judgment) => judgment?.scores),

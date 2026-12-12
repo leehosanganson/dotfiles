@@ -264,7 +264,8 @@ class DeclaredModelProvider implements SystemOneProvider {
     options?: SystemOneCallOptions,
   ): Promise<SystemOneResponse<Q>> {
     try {
-      const endpoint = new URL(this.provider.baseUrl);
+      const fromEnv = (name?: string) => (name ? process.env[name]?.trim() : undefined) || undefined;
+      const endpoint = new URL(fromEnv(this.provider.baseUrlEnv) ?? this.provider.baseUrl);
       if (
         (endpoint.protocol !== "https:" && endpoint.protocol !== "http:") ||
         endpoint.username ||
@@ -273,9 +274,9 @@ class DeclaredModelProvider implements SystemOneProvider {
         endpoint.hash
       )
         throw new Error();
-      const key = (
-        await readFile(expandApiKeyFile(this.provider.apiKeyFile), "utf8")
-      ).trim();
+      const key =
+        fromEnv(this.provider.apiKeyEnv) ??
+        (await readFile(expandApiKeyFile(this.provider.apiKeyFile), "utf8")).trim();
       if (!key) throw new Error();
       const http = new HttpSystemOneProvider({
         id: this.id,

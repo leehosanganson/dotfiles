@@ -6,8 +6,10 @@
   },
   "providers": {
     "litellm": {
-      "baseUrl": "https://litellm.leehosanganson.dev/v1",
+      "baseUrl": "https://litellm.homelab.leehosanganson.dev/v1",
+      "baseUrlEnv": "LITELLM_BASE_URL",
       "apiKeyFile": "~/.config/sops-nix/secrets/litellm-pi-api-key",
+      "apiKeyEnv": "LITELLM_API_KEY",
       "models": [
         {
           "id": "openrouter/jev-1.14"

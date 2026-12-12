@@ -6,12 +6,16 @@ import {
   writeFileSync,
 } from "node:fs";
 import { dirname } from "node:path";
-import type { ConfigMode, StoredConfig } from "./config.ts";
+import type { ConfigMode, ConfiguredModelProvider, StoredConfig } from "./config.ts";
 
 const MODES: ConfigMode[] = ["model", "typesafe", "custom", "native", "auto"];
 
 function invalid(message: string): never {
   throw new Error(`Invalid System One settings: ${message}`);
+}
+
+function validEnvName(value: unknown): value is string {
+  return typeof value === "string" && /^[A-Za-z_][A-Za-z0-9_]*$/.test(value);
 }
 
 function validHttpUrl(value: unknown): value is string {
@@ -71,7 +75,7 @@ function validate(value: unknown): StoredConfig {
   let providers:
     | Record<
         string,
-        { baseUrl: string; apiKeyFile: string; models: { id: string }[] }
+        ConfiguredModelProvider
       >
     | undefined;
   if (v.default !== undefined || v.providers !== undefined) {
@@ -114,8 +118,10 @@ function validate(value: unknown): StoredConfig {
       const provider = rawProvider as Record<string, unknown>;
       if (
         Object.keys(provider).some(
-          (key) => !["baseUrl", "apiKeyFile", "models"].includes(key),
+          (key) => !["baseUrl", "apiKeyFile", "apiKeyEnv", "baseUrlEnv", "models"].includes(key),
         ) ||
+        (provider.apiKeyEnv !== undefined && !validEnvName(provider.apiKeyEnv)) ||
+        (provider.baseUrlEnv !== undefined && !validEnvName(provider.baseUrlEnv)) ||
         !validHttpUrl(provider.baseUrl) ||
         typeof provider.apiKeyFile !== "string" ||
         !provider.apiKeyFile.trim() ||
@@ -140,7 +146,13 @@ function validate(value: unknown): StoredConfig {
           invalid("provider models must declare an id");
         models.push({ id: model.id });
       }
-      providers[name] = { baseUrl: provider.baseUrl, apiKeyFile: provider.apiKeyFile, models };
+      providers[name] = {
+        baseUrl: provider.baseUrl,
+        apiKeyFile: provider.apiKeyFile,
+        ...(provider.apiKeyEnv === undefined ? {} : { apiKeyEnv: provider.apiKeyEnv as string }),
+        ...(provider.baseUrlEnv === undefined ? {} : { baseUrlEnv: provider.baseUrlEnv as string }),
+        models,
+      };
     }
     defaultModel = { provider: selection.provider, model: selection.model };
     if (

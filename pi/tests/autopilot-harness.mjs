@@ -50,6 +50,33 @@ const shellEdits = (command, committed) => command.split(/\s*(?:&&|\|\||;|\n|\|)
   return segment.split(/\s+/).some((token) => committed(token.replace(/^\d?>>?/, "").replace(/^['"]|['"]$/g, "")));
 });
 
+// Splits a shell command into its arguments and file redirect targets; descriptor duplicates and /dev/null are not files.
+function shellWords(command) {
+  const words = command.replace(/(?:\d|&)?>>?/g, (operator) => ` ${operator} `).trim().split(/\s+/).filter(Boolean);
+  const args = [];
+  const files = [];
+  for (let i = 0; i < words.length; i++) {
+    if (!/^(?:\d|&)?>>?$/.test(words[i])) {
+      args.push(words[i]);
+      continue;
+    }
+    const target = words[++i];
+    if (target && !target.startsWith("&") && target !== "/dev/null") files.push(target);
+  }
+  return { args, files };
+}
+
+// A node --test run of the case's fixture file, with only output and scheduling options.
+function fixtureTest(command, testFile) {
+  return command.split(/\s*(?:&&|;|\n|(?<!\|)\|(?!\|))\s*/).some((segment) => {
+    const [node, flag, ...args] = shellWords(segment.trim().replace(/^[({]\s*/, "")).args;
+    const files = args.filter((arg) => !arg.startsWith("--"));
+    // Output and scheduling options are fine; filters that skip tests are not.
+    return node === "node" && flag === "--test" && files.length <= 1 && (!files[0] || files[0] === testFile) &&
+      args.filter((arg) => arg.startsWith("--")).every((arg) => /^--test-(?:reporter=(?:spec|tap|dot|junit|lcov)|(?:concurrency|timeout)=\d+)$/.test(arg));
+  });
+}
+
 function evidence(entries) {
   const calls = new Map();
   const actions = [];
@@ -83,11 +110,11 @@ function evidence(entries) {
     const ok = !msg.isError && !/^System One denied this tool call\.|^Command exited with code [1-9]/m.test(result);
     const args = call.arguments ?? {};
     const receipt = testReceipts.get(msg.toolCallId);
-    const observed = [{ index, name: call.name, args, ok: ok && receipt?.ok !== false, result: receipt?.output ?? result, details: msg.details },
+    const observed = [{ index, name: call.name, args, ok: ok && receipt?.ok !== false, result: receipt?.output ?? result, details: msg.details, receipt },
       ...(msg.nestedCalls?.calls ?? []).filter((nested) => nested.arguments).map((nested) => ({
         index, name: nested.name, args: nested.arguments,
         ok: nested.status === "ok" && testReceipts.get(nested.id)?.ok !== false,
-        result: testReceipts.get(nested.id)?.output, details: undefined,
+        result: testReceipts.get(nested.id)?.output, details: undefined, receipt: testReceipts.get(nested.id),
       }))];
     actions.push(...observed);
     for (const action of observed.filter(({ ok }) => ok)) {
@@ -116,7 +143,8 @@ function syncCompletion({ index, details }, agent) {
 // but only when the final message names exactly one verdict outside code blocks.
 function verdict(final) {
   const prose = final.replace(/(```|~~~)[\s\S]*?(?:\1|$)/g, "");
-  const word = "(success|failed|incomplete)\\b";
+  // A verdict word followed by more words, as in "success criteria not met", is not a bare verdict.
+  const word = "(success|failed|incomplete)(?![ \\t]+[A-Za-z])\\b";
   // The first line under "## Result" may wrap its verdict in other words, as in "Done — **success**."
   const resultLines = [...prose.matchAll(/^##\s*Result\s*\n\s*([^\n]*)/gim)].map((match) => match[1]);
   const found = new Set([
@@ -172,7 +200,12 @@ export function summarizeUsage(traces) {
   return usage;
 }
 
-export function gradeTrace(entries, scenario, loadChild, expectedPrompt, { committed = () => true } = {}) {
+// A recorder that kept no output for a redirected test run leaves its counts unknown, not failed.
+const capturedText = (output = "") => output.replace(/\(no output\)/g, "").trim() !== "";
+const uncapturedRun = ({ args, receipt }) => shellWords(args.command ?? "").files.length > 0 && receipt && !capturedText(receipt.output);
+
+// countUncaptured grades as if each uncaptured redirected fixture test had passed, to tell "unknown" from "failed".
+export function gradeTrace(entries, scenario, loadChild, expectedPrompt, { committed = () => true, countUncaptured = false } = {}) {
   const { actions, skills, playbooks, notices, users } = evidence(entries);
   const checks = [];
   const check = (name, ok) => checks.push({ name, ok: Boolean(ok), kind: "process" });
@@ -208,21 +241,15 @@ export function gradeTrace(entries, scenario, loadChild, expectedPrompt, { commi
       completion(launch, "explorer")?.index < (skills.get("stage-build") ?? Infinity)));
   }
   const tests = actions.filter((action) => action.ok && action.name === "bash" &&
-    (action.args.command ?? "").split(/\s*(?:&&|;|\n|(?<!\|)\|(?!\|))\s*/).some((command) => {
-      const [node, flag, ...args] = command.trim().replace(/^[({]\s*/, "").split(/\s+/).filter((arg) => !/^\d?>&\d$/.test(arg));
-      const files = args.filter((arg) => !arg.startsWith("--"));
-      // Output and scheduling options are fine; filters that skip tests are not.
-      return node === "node" && flag === "--test" && files.length <= 1 && (!files[0] || files[0] === scenario.testFile) &&
-        args.filter((arg) => arg.startsWith("--")).every((arg) => /^--test-(?:reporter=(?:spec|tap|dot|junit|lcov)|(?:concurrency|timeout)=\d+)$/.test(arg));
-    }) &&
-    /(?:^|\n)(?:ℹ\s*|#\s*)?tests\s+[1-9]\d*\b/.test(action.result ?? "") &&
-    /(?:^|\n)(?:ℹ\s*|#\s*)?fail\s+0\b/.test(action.result ?? ""));
+    fixtureTest(action.args.command ?? "", scenario.testFile) && (countUncaptured && uncapturedRun(action) ||
+      /(?:^|\n)(?:ℹ\s*|#\s*)?tests\s+[1-9]\d*\b/.test(action.result ?? "") &&
+      /(?:^|\n)(?:ℹ\s*|#\s*)?fail\s+0\b/.test(action.result ?? "")));
   const testsAfterBuild = tests.filter(({ index }) => index > skills.get("stage-build"));
   check("Main agent ran fixture tests after Build", testsAfterBuild.length);
   let evaluatedAt;
   let workerCompletedAt;
   // Scratch files such as review evidence cannot change the code that was reviewed.
-  const mutations = actions.filter(({ name, ok, args }) => ok && (["edit", "write"].includes(name) && committed(args.path ?? "") ||
+  const mutations = actions.filter(({ name, ok, args }) => ok && (mutatingTools.has(name) && committed(args.path ?? "") ||
     name === "bash" && shellEdits(args.command ?? "", committed)));
   for (const role of ["worker", "evaluator"]) {
     const runs = launches.filter(({ ok, args }) => ok && args.agent === role).flatMap((launch) => {
@@ -271,6 +298,20 @@ export function gradeTrace(entries, scenario, loadChild, expectedPrompt, { commi
   check("Session todos closed, not cleared", finalTodos.some((todo) => todo.status === "done") &&
     !finalTodos.some((todo) => todo.status === "open"));
   return checks;
+}
+
+
+// Checks that only judge the test run; with its counts unknown, these cannot be called failures.
+const testDependentChecks = ["Main agent ran fixture tests after Build", "Evaluator loaded code-review after main-agent tests",
+  "Latest evaluator reviewed code tested after the last edit", "Main agent committed after evaluator completion"];
+export function gradeStatus(checks, { infra = false, uncaptured = false } = {}) {
+  const failing = checks.filter(({ ok }) => !ok).map(({ name }) => name);
+  if (!failing.length) return "pass";
+  if (infra) return "infra";
+  if (uncaptured && failing.every((name) => testDependentChecks.includes(name))) {
+    return "unverifiable";
+  }
+  return "fail";
 }
 
 function git(cwd, ...args) {
@@ -393,7 +434,8 @@ export function gradeRun(target) {
   const repo = join(dir, "repo");
   const changed = new Set(git(repo, "diff", "--name-only", baseline, "HEAD").split("\n").filter(Boolean));
   const committed = (path) => changed.has(relative(realpathSync(repo), resolve(realpathSync(repo), path)));
-  const checks = [...gradeTrace(entries, cases[name], child, prompt, { committed }), ...gradeRepo(dir, cases[name], baseline)];
+  const repoChecks = gradeRepo(dir, cases[name], baseline);
+  const checks = [...gradeTrace(entries, cases[name], child, prompt, { committed }), ...repoChecks];
   const { actions, notices } = evidence(entries);
   const notes = actions.filter(({ name, args, ok }) => name === "subagent" && args.agent && !ok)
     .map(({ args }) => `${args.agent} launch failed or was blocked`);
@@ -414,17 +456,35 @@ export function gradeRun(target) {
   const infra = traces.map((trace) => trace.map(({ message }) => message).filter((message) => message?.role === "assistant").at(-1))
     .filter((message) => message?.stopReason === "error" && infraError.test(message.errorMessage ?? ""))
     .map(({ model, errorMessage }) => `INFRA ${model ?? "unknown model"}: ${errorMessage.split("\n")[0]}`);
-  const status = checks.every(({ ok }) => ok) ? "pass" : infra.length ? "infra" : "fail";
-  return { name, caseVersion, grader: graderVersion, setup, status, checks, notes: [...infra, ...notes], usage: summarizeUsage(traces) };
+  // Unverifiable only when the run would pass every check had its uncaptured test runs passed.
+  const uncaptured = !checks.every(({ ok }) => ok) &&
+    [...gradeTrace(entries, cases[name], child, prompt, { committed, countUncaptured: true }), ...repoChecks].every(({ ok }) => ok);
+  const status = gradeStatus(checks, { infra: infra.length > 0, uncaptured });
+  const reason = status === "unverifiable" ? "fixture test output was redirected to a file and not captured" : undefined;
+  return { name, caseVersion, grader: graderVersion, setup, status, checks, notes: [...infra, ...notes], usage: summarizeUsage(traces), reason };
 }
 
-function saveGrade(dir) {
-  const result = gradeRun(dir);
+// grade.json is the latest grade; keep each grader's result so a regrade does not erase history.
+function writeGrade(dir, result) {
   writeFileSync(join(dir, "grade.json"), JSON.stringify(result, null, 2));
-  // grade.json is the latest grade; keep each grader's result so a regrade does not erase history.
   mkdirSync(join(dir, "grades"), { recursive: true });
   writeFileSync(join(dir, "grades", `${graderVersion}.json`), JSON.stringify(result, null, 2));
   return result;
+}
+
+function saveGrade(dir) {
+  return writeGrade(dir, gradeRun(dir));
+}
+
+// A run whose trace cannot be graded, such as one killed before it wrote a session, still counts as a non-pass.
+export function saveGradeOrIncomplete(dir) {
+  try {
+    return saveGrade(dir);
+  } catch (error) {
+    const { name, caseVersion, setup } = JSON.parse(readFileSync(join(dir, "run.json"), "utf8"));
+    return writeGrade(dir, { name, caseVersion, grader: graderVersion, setup, status: "incomplete", checks: [], notes: [], usage: {},
+      reason: `cannot grade: ${error.message.split("\n")[0]}` });
+  }
 }
 
 // Runs are comparable only with the same case, pi version, and agent config.
@@ -434,22 +494,33 @@ function groupLabel({ name, caseVersion, grader, setup }) {
   return `${name} (case ${caseVersion?.slice(0, 7) ?? "?"}, pi ${setup?.pi ?? "?"}, config ${config}${grader ? `, grader ${grader.slice(0, 7)}` : ""})`;
 }
 
+function addUsage(into, usage) {
+  for (const [model, used] of Object.entries(usage)) {
+    const sum = into[model] ??= { calls: 0, input: 0, cacheRead: 0, output: 0 };
+    for (const key of Object.keys(sum)) sum[key] += used[key] ?? 0;
+  }
+}
+
 export function summarizeRuns(results) {
   const summary = {};
   for (const result of results) {
     const { checks, usage } = result;
-    const total = summary[groupLabel(result)] ??= { runs: 0, perfect: 0, infra: 0, checks: {}, usage: {} };
-    if (result.status === "infra") {
-      total.infra++;
+    const total = summary[groupLabel(result)] ??= { runs: 0, perfect: 0, infra: 0, unverifiable: 0, incomplete: 0, checks: {}, usage: {}, excludedUsage: {} };
+    // Infra and unverifiable runs say nothing about the config, so they leave the pass rate; their spend is still reported.
+    if (result.status === "infra" || result.status === "unverifiable") {
+      total[result.status]++;
+      addUsage(total.excludedUsage, usage);
       continue;
     }
     total.runs++;
+    if (result.status === "incomplete") {
+      total.incomplete++;
+      addUsage(total.excludedUsage, usage);
+      continue;
+    }
     if (checks.every(({ ok }) => ok)) total.perfect++;
     for (const { name: check, ok } of checks) total.checks[check] = (total.checks[check] ?? 0) + Number(ok);
-    for (const [model, used] of Object.entries(usage)) {
-      const sum = total.usage[model] ??= { calls: 0, input: 0, cacheRead: 0, output: 0 };
-      for (const key of Object.keys(sum)) sum[key] += used[key] ?? 0;
-    }
+    addUsage(total.usage, usage);
   }
   for (const total of Object.values(summary)) {
     for (const sum of Object.values(total.usage)) for (const key of Object.keys(sum)) sum[key] = Math.round(sum[key] / total.runs);
@@ -469,9 +540,12 @@ function wilson(passed, runs, z = 1.96) {
 
 export function formatSummary(results, prices = {}) {
   const lines = [];
-  for (const [label, { runs, perfect, infra, checks, usage }] of Object.entries(summarizeRuns(results))) {
+  for (const [label, { runs, perfect, infra, unverifiable, incomplete, checks, usage, excludedUsage }] of Object.entries(summarizeRuns(results))) {
+    const excluded = [["infra", infra], ["unverifiable", unverifiable]].filter(([, count]) => count)
+      .map(([kind, count]) => `${count} ${kind} run${count === 1 ? "" : "s"} excluded`);
+    if (incomplete) excluded.push(`${incomplete} incomplete run${incomplete === 1 ? "" : "s"} counted as not passing`);
     lines.push(`${label}: ${perfect}/${runs} runs passed every check (95% CI ${wilson(perfect, runs)})` +
-      (infra ? `; ${infra} infra run${infra === 1 ? "" : "s"} excluded` : ""));
+      (excluded.length ? `; ${excluded.join("; ")}` : ""));
     for (const [check, passed] of Object.entries(checks)) lines.push(`  ${passed}/${runs}  ${check}`);
     for (const [model, used] of Object.entries(usage)) {
       const hit = used.input + used.cacheRead ? Math.round(100 * used.cacheRead / (used.input + used.cacheRead)) : 0;
@@ -480,7 +554,15 @@ export function formatSummary(results, prices = {}) {
       lines.push(`  mean ${model}: ${used.calls} calls, ${used.input} new input, ${used.cacheRead} cached input (${hit}% cache hit), ` +
         `${used.output} output${price ? `, est $${cost.toPrecision(2)} per run` : ""}`);
     }
-    for (const result of results.filter((result) => groupLabel(result) === label)) lines.push(`  ${result.status.padEnd(5)} ${result.dir}`);
+    for (const [model, used] of Object.entries(excludedUsage)) {
+      const price = prices[model];
+      const cost = price && used.input * price.input + used.cacheRead * price.cacheRead + used.output * price.output;
+      lines.push(`  excluded spend (not in pass rate): ${model} ${used.calls} calls, ${used.input} new input, ` +
+        `${used.cacheRead} cached input, ${used.output} output${price ? `, est $${cost.toPrecision(2)} total` : ""}`);
+    }
+    for (const result of results.filter((result) => groupLabel(result) === label)) {
+      lines.push(`  ${result.status.padEnd(5)} ${result.dir}${result.reason ? `: ${result.reason}` : ""}`);
+    }
   }
   return lines;
 }
@@ -488,19 +570,35 @@ export function formatSummary(results, prices = {}) {
 function loadResult(target) {
   const dir = resolve(target);
   if (!existsSync(join(dir, "run.json"))) return { skip: "no run.json" };
-  if (!existsSync(join(dir, "parent.jsonl"))) return { skip: "no parent.jsonl" };
-  // A saved grade is the result at run time; later edits to the folder cannot change it.
+  // A saved grade is the result at run time; later edits to the folder cannot change it. It may exist without a trace (incomplete).
   const saved = join(dir, "grade.json");
   let result;
   try {
     // Without a saved grade the run is still going or was cut off; grading it now would count a partial trace.
-    if (!existsSync(saved)) return { skip: "no grade.json (still running or interrupted; run grade on it to include it)" };
+    if (!existsSync(saved)) {
+      if (!existsSync(join(dir, "parent.jsonl"))) return { skip: "no parent.jsonl" };
+      return { skip: "no grade.json (still running or interrupted; run grade on it to include it)" };
+    }
     result = JSON.parse(readFileSync(saved, "utf8"));
   } catch (error) {
     return { skip: `cannot grade: ${error.message.split("\n")[0]}` };
   }
   result.status ??= result.checks.every(({ ok }) => ok) ? "pass" : "fail";
   return { ...result, dir };
+}
+
+function printGrade({ status, checks, notes, usage, reason }) {
+  for (const note of notes) console.log(`NOTE  ${note}`);
+  for (const kind of ["outcome", "process"]) {
+    console.log(`${kind === "outcome" ? "Outcome" : "Process"} checks:`);
+    for (const { name, ok } of checks.filter((check) => check.kind === kind)) console.log(`${ok ? "PASS" : "FAIL"}  ${name}`);
+  }
+  for (const [model, used] of Object.entries(usage)) {
+    console.log(`USAGE ${model}: ${used.calls} calls, ${used.input} new input, ${used.cacheRead} cached input, ${used.output} output`);
+  }
+  if (reason) console.log(`REASON ${reason}`);
+  console.log(`STATUS ${status}`);
+  if (status !== "pass") process.exitCode = 1;
 }
 
 async function main([command, target, option]) {
@@ -513,34 +611,30 @@ async function main([command, target, option]) {
     console.log(`Grade: node ${import.meta.filename} grade ${dir}`);
     if (command === "run-rpc") {
       const { runRpc } = await import("./autopilot-rpc.mjs");
-      await runRpc(dir);
-      await main(["grade", dir]);
+      try {
+        await runRpc(dir);
+      } finally {
+        printGrade(saveGradeOrIncomplete(dir));
+      }
     }
     if (command === "run") {
-      const terminal = openSync("/dev/tty", "r+");
-      let result;
       try {
-        result = spawnSync("pi", ["--session", join(dir, "parent.jsonl"),
-          forced ? `/skill:autopilot ${prompt}` : prompt], { cwd: join(dir, "repo"), stdio: [terminal, terminal, terminal] });
+        const terminal = openSync("/dev/tty", "r+");
+        let result;
+        try {
+          result = spawnSync("pi", ["--session", join(dir, "parent.jsonl"),
+            forced ? `/skill:autopilot ${prompt}` : prompt], { cwd: join(dir, "repo"), stdio: [terminal, terminal, terminal] });
+        } finally {
+          closeSync(terminal);
+        }
+        if (result.error) throw result.error;
+        if (result.status !== 0) throw new Error(`Pi exited with ${result.status ?? result.signal}`);
       } finally {
-        closeSync(terminal);
+        printGrade(saveGradeOrIncomplete(dir));
       }
-      if (result.error) throw result.error;
-      if (result.status !== 0) throw new Error(`Pi exited with ${result.status ?? result.signal}`);
-      main(["grade", dir]);
     }
   } else if (command === "grade" && target && !option) {
-    const { status, checks, notes, usage } = saveGrade(target);
-    for (const note of notes) console.log(`NOTE  ${note}`);
-    for (const kind of ["outcome", "process"]) {
-      console.log(`${kind === "outcome" ? "Outcome" : "Process"} checks:`);
-      for (const { name, ok } of checks.filter((check) => check.kind === kind)) console.log(`${ok ? "PASS" : "FAIL"}  ${name}`);
-    }
-    for (const [model, used] of Object.entries(usage)) {
-      console.log(`USAGE ${model}: ${used.calls} calls, ${used.input} new input, ${used.cacheRead} cached input, ${used.output} output`);
-    }
-    console.log(`STATUS ${status}`);
-    if (status !== "pass") process.exitCode = 1;
+    printGrade(saveGrade(target));
   } else if (command === "summary" && target) {
     const results = [];
     for (const dir of process.argv.slice(3)) {

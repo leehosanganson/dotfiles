@@ -225,6 +225,50 @@ it("declared decision provider reads its key file per request and ignores active
   }
 });
 
+it("declared provider prefers its named environment key and base URL", async () => {
+  const originalFetch = globalThis.fetch;
+  const saved = { key: process.env.SO_TEST_KEY, url: process.env.SO_TEST_URL };
+  try {
+    const session = createSessionConfig({}, {
+      mode: "model",
+      default: { provider: "litellm", model: "openrouter/jev-1.14" },
+      providers: {
+        litellm: {
+          baseUrl: "https://litellm.example/v1",
+          apiKeyFile: "/missing/key-file",
+          apiKeyEnv: "SO_TEST_KEY",
+          baseUrlEnv: "SO_TEST_URL",
+          models: [{ id: "openrouter/jev-1.14" }],
+        },
+      },
+    });
+    const targets: string[] = [];
+    const keys: (string | null)[] = [];
+    globalThis.fetch = (async (url, options) => {
+      targets.push(String(url));
+      keys.push(new Headers(options?.headers).get("authorization"));
+      return new Response(JSON.stringify({ answers: { q: { type: "noul", noul: 0.8 } } }), { status: 200 });
+    }) as typeof fetch;
+    const provider = await resolveSessionProvider(session, {} as never);
+    const request = { state: "x", questions: { q: { type: "noul" as const, instructions: "Likely?" } } };
+    process.env.SO_TEST_KEY = "env-secret";
+    process.env.SO_TEST_URL = "https://other-gateway.example/v1";
+    await provider.evaluate(request);
+    delete process.env.SO_TEST_URL;
+    await provider.evaluate(request);
+    assert.deepEqual(targets, ["https://other-gateway.example/v1/systemone", "https://litellm.example/v1/systemone"]);
+    assert.deepEqual(keys, ["Bearer env-secret", "Bearer env-secret"]);
+    delete process.env.SO_TEST_KEY;
+    await assert.rejects(provider.evaluate(request), /request failed/);
+  } finally {
+    globalThis.fetch = originalFetch;
+    for (const [name, value] of [["SO_TEST_KEY", saved.key], ["SO_TEST_URL", saved.url]] as const) {
+      if (value === undefined) delete process.env[name];
+      else process.env[name] = value;
+    }
+  }
+});
+
 it("declared provider failures and diagnostics never reveal key paths or secret contents", async () => {
   const session = createSessionConfig({}, {
     mode: "model",

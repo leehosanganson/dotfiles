@@ -51,6 +51,9 @@ export interface ConfiguredModelReference {
 export interface ConfiguredModelProvider {
   baseUrl: string;
   apiKeyFile: string;
+  /** Environment variable names (not values) that, when set, replace the key file and base URL. */
+  apiKeyEnv?: string;
+  baseUrlEnv?: string;
   models: { id: string }[];
 }
 

@@ -21,7 +21,9 @@ node -e 'const [a, b] = process.versions.node.split(".").map(Number); process.ex
   || fail "Node.js $(node --version) is too old; Pi requires 22.19 or later"
 
 if command -v "$pi_bin" >/dev/null 2>&1; then
-  echo "pi: $("$pi_bin" --version </dev/null 2>/dev/null | tail -1) (tested with 1.6.1)"
+  pi_version="$("$pi_bin" --version </dev/null 2>/dev/null | tail -1)"
+  echo "pi: $pi_version (tested with 1.6.1)"
+  [[ "$pi_version" == *1.6.1* ]] || echo "warning: pi $pi_version is not the tested 1.6.1; extension APIs may differ"
 else
   fail "pi not found (install pi-coding-agent 1.6.1 or set PI_BIN to its executable)"
 fi
@@ -35,23 +37,24 @@ else
   echo "link: $pi_home -> $pi_source"
 fi
 
-# Both providers are literal URLs; a host fixed in only one file fails only at the first model call.
+# pi and System One share one LiteLLM host; LITELLM_BASE_URL replaces the tracked default for both.
 node -e '
 const read = (file) => new URL(JSON.parse(require("fs").readFileSync(file, "utf8")).providers.litellm.baseUrl).host;
 const [main, judge] = process.argv.slice(1).map(read);
 if (main !== judge) console.log(`warning: models.json uses ${main} but pi-system-one.json uses ${judge}`);
+const override = process.env.LITELLM_BASE_URL?.trim();
+console.log(override ? `endpoint: LITELLM_BASE_URL=${override} (used by pi and System One)` : `endpoint: ${main} (tracked default; set LITELLM_BASE_URL to use another LiteLLM host)`);
 ' "$pi_source/agent/models.json" "$pi_source/agent/pi-system-one.json" || true
-if [[ ! -r "$HOME/.config/sops-nix/secrets/litellm-pi-api-key" ]]; then
-  echo "warning: no key file at ~/.config/sops-nix/secrets/litellm-pi-api-key; System One advice fails without it"
+if [[ -z "${LITELLM_API_KEY:-}" && ! -r "$HOME/.config/sops-nix/secrets/litellm-pi-api-key" ]]; then
+  echo "warning: no LiteLLM key (LITELLM_API_KEY unset and no ~/.config/sops-nix/secrets/litellm-pi-api-key); model calls and System One advice will fail"
 fi
 
 cat <<EOF
 
 Next:
   - Model access: set LITELLM_API_KEY, or put the key in ~/.config/sops-nix/secrets/litellm-pi-api-key.
-    System One (pi-system-one.json) reads only that key file, so create it even when LITELLM_API_KEY is set.
-    Endpoints are literal values and differ today: edit providers.litellm.baseUrl in $pi_source/agent/models.json
-    and the baseUrl in $pi_source/agent/pi-system-one.json to your LiteLLM host.
+    Set LITELLM_BASE_URL (for example https://litellm.example/v1) when this machine reaches LiteLLM at another host.
+    pi and System One both read these, so no tracked file needs editing. If the judge fails, pi warns once.
   - First run needs network: pi installs the pinned packages from settings.json into ~/.pi/agent/npm.
     Start pi once (or run pi install) before verifying.
   - Verify: node --test $checkout/pi/tests/portability-smoke.test.mjs
