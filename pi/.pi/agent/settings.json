@@ -113,7 +113,8 @@
     },
     "agentOverrides": {
       "explorer": {
-        "model": "inherit",
+        "model": "litellm/chatgpt/gpt-6-luna",
+        "thinking": "medium",
         "tools": ["read", "ls"],
         "subagentOnlyExtensions": [
           "~/dotfiles/pi/system-one/src/evaluator-file-guard.ts"

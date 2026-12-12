@@ -43,3 +43,11 @@ test("ChatGPT models behind LiteLLM send prompt cache routing so the cache can h
     assert.equal(model.api, "openai-responses", `${id} must use the Responses API`);
   }
 });
+
+test("explorer runs on cheap Luna while other roles inherit the Astra 6.3 parent", () => {
+  const { agentOverrides, modelScope } = settings.subagents;
+  assert.equal(settings.defaultModel, "chatgpt/gpt-6.3-astra");
+  assert.equal(agentOverrides.explorer.model, "litellm/chatgpt/gpt-6-luna");
+  assert.ok(modelScope.allow.includes(agentOverrides.explorer.model));
+  for (const role of ["worker", "planner", "evaluator"]) assert.equal(agentOverrides[role].model, "inherit");
+});
