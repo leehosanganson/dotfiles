@@ -46,6 +46,11 @@ function skipReason() {
 
 const skip = skipReason();
 
+// A skip is not a pass; CI sets PI_REQUIRE_SMOKE=1 to turn missing prerequisites into a failure.
+test("smoke prerequisites are present when required", { skip: process.env.PI_REQUIRE_SMOKE !== "1" }, () => {
+  assert.equal(skip, undefined, skip);
+});
+
 // Mirror the working tree without dependency or VCS state; symlinks are copied as links.
 function copyCheckout(sourceRoot, destination) {
   // In a Git checkout copy tracked files only: the live agent directory also holds

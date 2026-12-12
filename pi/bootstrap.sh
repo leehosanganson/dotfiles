@@ -35,6 +35,16 @@ else
   echo "link: $pi_home -> $pi_source"
 fi
 
+# Both providers are literal URLs; a host fixed in only one file fails only at the first model call.
+node -e '
+const read = (file) => new URL(JSON.parse(require("fs").readFileSync(file, "utf8")).providers.litellm.baseUrl).host;
+const [main, judge] = process.argv.slice(1).map(read);
+if (main !== judge) console.log(`warning: models.json uses ${main} but pi-system-one.json uses ${judge}`);
+' "$pi_source/agent/models.json" "$pi_source/agent/pi-system-one.json" || true
+if [[ ! -r "$HOME/.config/sops-nix/secrets/litellm-pi-api-key" ]]; then
+  echo "warning: no key file at ~/.config/sops-nix/secrets/litellm-pi-api-key; System One advice fails without it"
+fi
+
 cat <<EOF
 
 Next:

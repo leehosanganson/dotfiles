@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -37,8 +37,11 @@ test("Pi gives the visual reviewer an in-scope image model and isolated read-onl
   assert.ok(model?.input.includes("image"), "text-only models cannot inspect screenshots");
 });
 
-test("pinned subagent loader discovers the role and applies its runtime overrides", async () => {
-  const packageDir = process.env.PI_SUBAGENTS_PACKAGE_DIR ?? join(homedir(), ".pi/agent/npm/node_modules/pi-subagents");
+const packageDir = process.env.PI_SUBAGENTS_PACKAGE_DIR ?? join(homedir(), ".pi/agent/npm/node_modules/pi-subagents");
+const packageMissing = !existsSync(join(packageDir, "package.json")) &&
+  `pinned pi-subagents is not installed at ${packageDir} (start pi once or set PI_SUBAGENTS_PACKAGE_DIR)`;
+
+test("pinned subagent loader discovers the role and applies its runtime overrides", { skip: packageMissing }, async () => {
   const metadata = JSON.parse(readFileSync(join(packageDir, "package.json"), "utf8"));
   assert.ok(settings.packages.includes(`npm:pi-subagents@${metadata.version}`), "test the pinned subagent package");
   const bundle = join(packageDir, "bundle");
