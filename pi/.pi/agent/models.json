@@ -3,7 +3,7 @@
     "litellm": {
       "baseUrl": "https://litellm.homelab.leehosanganson.dev/v1",
       "api": "openai-completions",
-      "apiKey": "!tr -d '\\r\\n' < \"$HOME/.config/sops-nix/secrets/litellm-pi-api-key\"",
+      "apiKey": "!if [ -n \"$LITELLM_API_KEY\" ]; then printf '%s' \"$LITELLM_API_KEY\"; else tr -d '\\r\\n' < \"$HOME/.config/sops-nix/secrets/litellm-pi-api-key\"; fi",
       "models": [
         {
           "id": "openrouter/deepseek-v4-flash",
