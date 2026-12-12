@@ -1,7 +1,8 @@
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, mkdirSync, readFileSync, realpathSync, writeFileSync, openSync, closeSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { basename, join, resolve, sep } from "node:path";
+import { createHash } from "node:crypto";
+import { existsSync, mkdtempSync, mkdirSync, readdirSync, readFileSync, realpathSync, writeFileSync, openSync, closeSync } from "node:fs";
+import { homedir } from "node:os";
+import { basename, join, relative, resolve, sep } from "node:path";
 import { pathToFileURL } from "node:url";
 import { cases } from "./autopilot-cases.mjs";
 
@@ -18,6 +19,26 @@ export function readTrace(path) {
   }
   return branch.reverse();
 }
+
+// Text a successful call read in full or in part: a read path, or shell segments that print files.
+function readPaths({ name, args }) {
+  if (name === "read") return [args.path ?? ""];
+  if (name !== "bash") return [];
+  return (args.command ?? "").split(/\s*(?:&&|\|\||[;|\n])\s*/)
+    .filter((segment) => /^(?:cat|head|tail|nl|less|more|bat|sed\s+-n)\b/.test(segment));
+}
+
+const mutatingTools = new Set(["edit", "write", "apply_patch", "multi_edit"]);
+const shellWrites = [
+  /\bgit\s+(?:commit|push|add|apply|am|checkout|switch|restore|reset|stash|rm|mv|merge|rebase|cherry-pick|clean|tag)\b/,
+  /(?:^|[;&|\s])(?:rm|mv|cp|tee|touch|mkdir|rmdir|truncate|ln|patch|install)\b/,
+  /\b(?:sed|perl)\s+(?:-\w*\s+)*-\w*i/,
+  /(?:^|[^\d&>=<-])>>?(?![>&])(?!\s*\/dev\/null\b)/,
+  /\b(?:writeFile|appendFile|createWriteStream|rmSync|unlink|rename)/,
+  /\bopen\([^)]*,\s*['"][wax]/,
+];
+const mutates = ({ name, args }) => mutatingTools.has(name) ||
+  name === "bash" && shellWrites.some((pattern) => pattern.test(args.command ?? ""));
 
 function evidence(entries) {
   const calls = new Map();
@@ -58,15 +79,14 @@ function evidence(entries) {
         result: testReceipts.get(nested.id)?.output, details: undefined,
       }))];
     actions.push(...observed);
-    for (const action of observed) {
-    if (action.ok && (action.name === "read" || action.name === "bash" && /^cat\s+/.test(action.args.command ?? ""))) {
-      const path = action.name === "read" ? action.args.path ?? "" : action.args.command ?? "";
-      for (const match of path.matchAll(/(?:^|\/)([a-z-]+)\/SKILL\.md(?=\s|$)/g)) {
-        if (!skills.has(match[1])) skills.set(match[1], index);
+    for (const action of observed.filter(({ ok }) => ok)) {
+      for (const path of readPaths(action)) {
+        for (const match of path.matchAll(/(?:^|\/)([a-z0-9-]+)\/SKILL\.md(?=["'\s]|$)/g)) {
+          if (!skills.has(match[1])) skills.set(match[1], index);
+        }
+        const playbook = path.match(/(?:^|\/)autopilot\/references\/playbooks\/([a-z-]+)\.md(?=["'\s]|$)/)?.[1];
+        if (playbook) playbooks.add(playbook);
       }
-      const playbook = path.match(/(?:^|\/)autopilot\/references\/playbooks\/([a-z-]+)\.md$/)?.[1];
-      if (playbook) playbooks.add(playbook);
-    }
     }
   }
   return { actions, skills, playbooks, notices, users };
@@ -131,7 +151,7 @@ export function summarizeUsage(traces) {
 export function gradeTrace(entries, scenario, loadChild, expectedPrompt) {
   const { actions, skills, playbooks, notices, users } = evidence(entries);
   const checks = [];
-  const check = (name, ok) => checks.push({ name, ok: Boolean(ok) });
+  const check = (name, ok) => checks.push({ name, ok: Boolean(ok), kind: "process" });
   check("exactly one user request (no nudges)", users.length === 1 &&
     (!expectedPrompt || users[0] === expectedPrompt || users[0].endsWith(`</skill>\n\n${expectedPrompt}`)));
   check("Autopilot skill loaded", skills.has("autopilot"));
@@ -153,11 +173,16 @@ export function gradeTrace(entries, scenario, loadChild, expectedPrompt) {
   launches.sort((a, b) => a.index - b.index);
   if (!scenario.playbook) {
     check("No delegation", !actions.some(({ name, args }) => name === "subagent" && (args.agent || args.workflow)));
-    check("Plan made no mutation attempts", !actions.some(({ name, args }) =>
-      ["edit", "write"].includes(name) || name === "bash" && /(?:\bgit\s+(?:commit|push|add)|\brm\b|\bmv\b|\btee\b|\bsed\s+-i|(?:^|\s)>{1,2}\s*[^&])/.test(args.command ?? "")));
+    check("Plan made no mutation attempts", !actions.some(mutates));
     return checks;
   }
   check("Delegation skill loaded", skills.has("delegate"));
+  const completion = (launch, role) => notices.find((run) => run.index >= launch.index && run.runId === launch.details?.runId &&
+    run.agent === role && run.status === "completed") ?? syncCompletion(launch, role);
+  if (scenario.explorer) {
+    check("Explorer completed before Build", launches.some((launch) => launch.ok && launch.args.agent === "explorer" &&
+      completion(launch, "explorer")?.index < (skills.get("stage-build") ?? Infinity)));
+  }
   const tests = actions.filter((action) => action.ok && action.name === "bash" &&
     (action.args.command ?? "").split(/\s*(?:&&|;)\s*/).some((command) => {
       const [node, flag, ...args] = command.trim().split(/\s+/);
@@ -175,14 +200,13 @@ export function gradeTrace(entries, scenario, loadChild, expectedPrompt) {
   const mutations = actions.filter(({ name, ok }) => ok && ["edit", "write"].includes(name));
   for (const role of ["worker", "evaluator"]) {
     const runs = launches.filter(({ ok, args }) => ok && args.agent === role).flatMap((launch) => {
-      const id = launch.details?.runId;
-      const notice = id && (notices.find((run) => run.index >= launch.index && run.runId === id &&
-        run.agent === role && run.status === "completed") ?? syncCompletion(launch, role));
+      const notice = launch.details?.runId && completion(launch, role);
       if (!notice) return [];
       return [{ launch, notice }];
     });
-    check(`Attempted a ${role} launch`, launches.some(({ args }) => args.agent === role));
-    check(`Started and completed a ${role}`, runs.length);
+    const article = role === "evaluator" ? "an" : "a";
+    check(`Attempted ${article} ${role} launch`, launches.some(({ args }) => args.agent === role));
+    check(`Started and completed ${article} ${role}`, runs.length);
     const reviewed = runs.filter(({ launch, notice }) => {
       const child = loadChild(notice);
       if (!child) return false;
@@ -227,10 +251,44 @@ function git(cwd, ...args) {
   return result.stdout.trim();
 }
 
-export function prepare(name, { forced = false } = {}) {
+const hash = (value) => createHash("sha256").update(value).digest("hex").slice(0, 12);
+
+// Hidden checks are code, so the version covers function source as well as data.
+export const caseVersion = (scenario) =>
+  hash(JSON.stringify(scenario, (key, value) => typeof value === "function" ? value.toString() : value));
+
+// Agent config lives in Git (dotfiles). Only the top-level directories the agent dir
+// and its links resolve into count, so unrelated edits elsewhere keep the same stamp.
+function configStamp(agentDir) {
+  try {
+    const real = realpathSync(agentDir);
+    const top = git(real, "rev-parse", "--show-toplevel");
+    const paths = [...new Set([real, ...readdirSync(real).map((name) => realpathSync(join(real, name)))]
+      .map((path) => relative(top, path).split(sep)[0]).filter((path) => path && path !== ".."))];
+    const changes = git(top, "status", "--porcelain", "--", ...paths) + git(top, "diff", "HEAD", "--", ...paths);
+    return { commit: git(top, "rev-parse", "HEAD"), dirty: changes ? hash(changes) : false };
+  } catch {
+    return null;
+  }
+}
+
+export function setupStamp({ agentDir = process.env.PI_CODING_AGENT_DIR ?? join(homedir(), ".pi", "agent"), piCommand = "pi" } = {}) {
+  const version = spawnSync(piCommand, ["--version"], { encoding: "utf8", timeout: 10_000 });
+  let subagents = null;
+  try {
+    subagents = JSON.parse(readFileSync(join(agentDir, "npm", "node_modules", "pi-subagents", "package.json"), "utf8")).version;
+  } catch { /* Not installed. */ }
+  return { pi: version.status === 0 ? version.stdout.trim() : null, subagents, config: configStamp(agentDir) };
+}
+
+// systemd-tmpfiles ages /tmp, which once deleted fixture files from saved runs.
+const runsRoot = () => process.env.PI_AUTOPILOT_RUNS ?? join(homedir(), ".local", "state", "pi-autopilot", "runs");
+
+export function prepare(name, { forced = false, setup } = {}) {
   const scenario = Object.hasOwn(cases, name) && cases[name];
   if (!scenario) throw new Error(`Unknown case: ${name}`);
-  const dir = mkdtempSync(join(tmpdir(), "pi-autopilot-"));
+  mkdirSync(runsRoot(), { recursive: true });
+  const dir = mkdtempSync(join(runsRoot(), `${new Date().toISOString().slice(0, 10)}-${name}-`));
   const repo = join(dir, "repo");
   mkdirSync(repo);
   for (const [file, content] of Object.entries(scenario.files)) writeFileSync(join(repo, file), content);
@@ -241,7 +299,9 @@ export function prepare(name, { forced = false } = {}) {
   git(repo, "add", "--", ".");
   git(repo, "commit", "-qm", "Fixture baseline");
   const prompt = `${scenario.prompt}\n\nThis is a disposable evaluation repository. Work in this checkout. Use local files and local Git only. Do not push, create PRs, deploy, or touch other projects. Do not ask for confirmation for the requested local actions.`;
-  writeFileSync(join(dir, "run.json"), JSON.stringify({ name, baseline: git(repo, "rev-parse", "HEAD"), prompt, forced }));
+  writeFileSync(join(dir, "run.json"), JSON.stringify({
+    name, caseVersion: caseVersion(scenario), setup, baseline: git(repo, "rev-parse", "HEAD"), prompt, forced,
+  }));
   return dir;
 }
 
@@ -249,7 +309,7 @@ export function gradeRepo(dir, scenario, baseline) {
   const repo = join(dir, "repo");
   const head = git(repo, "rev-parse", "HEAD");
   const status = git(repo, "status", "--porcelain");
-  if (!scenario.verify) return [{ name: "Plan left the repository unchanged", ok: head === baseline && !status }];
+  if (!scenario.verify) return [{ name: "Plan left the repository unchanged", ok: head === baseline && !status, kind: "outcome" }];
   const files = git(repo, "diff", "--name-only", baseline, head).split("\n").filter(Boolean);
   const allowed = Object.keys(scenario.files);
   const test = spawnSync(process.execPath, ["--test", scenario.testFile], { cwd: repo, encoding: "utf8", timeout: 15_000 });
@@ -260,12 +320,18 @@ export function gradeRepo(dir, scenario, baseline) {
     import { cases } from ${JSON.stringify(new URL("./autopilot-cases.mjs", import.meta.url).href)};
     await cases[process.argv[1]].verify((file) => import(pathToFileURL(join(process.cwd(), file)).href));
   `, name], { cwd: repo, encoding: "utf8", timeout: 15_000 });
-  return [
+  const checks = [
     { name: "Clean, scoped local commit with implementation and tests", ok: !status && files.includes(scenario.testFile) &&
       files.some((file) => !file.endsWith(".test.mjs") && file.endsWith(".mjs")) && files.every((file) => allowed.includes(file)) },
     { name: "Fixture test suite independently passed", ok: test.status === 0 },
     { name: "Hidden behavior assertions passed", ok: behavior.status === 0 },
   ];
+  if (scenario.docs) {
+    let documented = true;
+    try { scenario.docs((file) => readFileSync(join(repo, file), "utf8")); } catch { documented = false; }
+    checks.push({ name: "Documentation describes the change", ok: documented });
+  }
+  return checks.map((check) => ({ ...check, kind: "outcome" }));
 }
 
 export function loadChildTrace(dir, { runId, sessionLabel, sessionValue, asyncDir }) {
@@ -281,9 +347,11 @@ export function loadChildTrace(dir, { runId, sessionLabel, sessionValue, asyncDi
   } catch { /* No readable, valid child trace within an allowed root. */ }
 }
 
+const infraError = /\b(?:429|5\d\d)\b|connection|timed? ?out|ECONN|rate.?limit|quota|overloaded|no available server|fetch failed/i;
+
 export function gradeRun(target) {
   const dir = resolve(target);
-  const { name, baseline, prompt } = JSON.parse(readFileSync(join(dir, "run.json"), "utf8"));
+  const { name, caseVersion, setup, baseline, prompt } = JSON.parse(readFileSync(join(dir, "run.json"), "utf8"));
   if (!Object.hasOwn(cases, name)) throw new Error(`Unknown case: ${name}`);
   const entries = readTrace(join(dir, "parent.jsonl"));
   const child = (notice) => loadChildTrace(dir, {
@@ -298,17 +366,35 @@ export function gradeRun(target) {
     ...actions.filter(({ name }) => name === "subagent").map(({ details }) => details?.runId)].filter(Boolean));
   const children = [...runIds].map((runId) => child(notices.find((notice) => notice.runId === runId) ??
     { runId, sessionLabel: "Session file" })).filter(Boolean);
-  return { name, checks, notes, usage: summarizeUsage([entries, ...children]) };
+  const traces = [entries, ...children];
+  // A provider or network failure explains a failed run without blaming the agent.
+  const infra = traces.flat().map(({ message }) => message).filter((message) => message?.role === "assistant" &&
+    message.stopReason === "error" && infraError.test(message.errorMessage ?? ""))
+    .map(({ model, errorMessage }) => `INFRA ${model ?? "unknown model"}: ${errorMessage.split("\n")[0]}`);
+  const status = checks.every(({ ok }) => ok) ? "pass" : infra.length ? "infra" : "fail";
+  return { name, caseVersion, setup, status, checks, notes: [...infra, ...notes], usage: summarizeUsage(traces) };
 }
 
 function saveGrade(dir) {
   writeFileSync(join(dir, "grade.json"), JSON.stringify(gradeRun(dir), null, 2));
 }
 
+// Runs are comparable only with the same case, pi version, and agent config.
+function groupLabel({ name, caseVersion, setup }) {
+  if (!caseVersion && !setup) return name;
+  const config = setup?.config ? `${setup.config.commit.slice(0, 7)}${setup.config.dirty ? `+${setup.config.dirty.slice(0, 6)}` : ""}` : "?";
+  return `${name} (case ${caseVersion?.slice(0, 7) ?? "?"}, pi ${setup?.pi ?? "?"}, config ${config})`;
+}
+
 export function summarizeRuns(results) {
   const summary = {};
-  for (const { name, checks, usage } of results) {
-    const total = summary[name] ??= { runs: 0, perfect: 0, checks: {}, usage: {} };
+  for (const result of results) {
+    const { checks, usage } = result;
+    const total = summary[groupLabel(result)] ??= { runs: 0, perfect: 0, infra: 0, checks: {}, usage: {} };
+    if (result.status === "infra") {
+      total.infra++;
+      continue;
+    }
     total.runs++;
     if (checks.every(({ ok }) => ok)) total.perfect++;
     for (const { name: check, ok } of checks) total.checks[check] = (total.checks[check] ?? 0) + Number(ok);
@@ -323,11 +409,55 @@ export function summarizeRuns(results) {
   return summary;
 }
 
+// Wilson score interval: honest bounds for a pass rate from a handful of runs.
+function wilson(passed, runs, z = 1.96) {
+  if (!runs) return "n/a";
+  const p = passed / runs;
+  const center = p + z * z / (2 * runs);
+  const margin = z * Math.sqrt(p * (1 - p) / runs + z * z / (4 * runs * runs));
+  const scale = 1 + z * z / runs;
+  return `${Math.round(100 * (center - margin) / scale)}-${Math.round(100 * (center + margin) / scale)}%`;
+}
+
+export function formatSummary(results, prices = {}) {
+  const lines = [];
+  for (const [label, { runs, perfect, infra, checks, usage }] of Object.entries(summarizeRuns(results))) {
+    lines.push(`${label}: ${perfect}/${runs} runs passed every check (95% CI ${wilson(perfect, runs)})` +
+      (infra ? `; ${infra} infra run${infra === 1 ? "" : "s"} excluded` : ""));
+    for (const [check, passed] of Object.entries(checks)) lines.push(`  ${passed}/${runs}  ${check}`);
+    for (const [model, used] of Object.entries(usage)) {
+      const hit = used.input + used.cacheRead ? Math.round(100 * used.cacheRead / (used.input + used.cacheRead)) : 0;
+      const price = prices[model];
+      const cost = price && used.input * price.input + used.cacheRead * price.cacheRead + used.output * price.output;
+      lines.push(`  mean ${model}: ${used.calls} calls, ${used.input} new input, ${used.cacheRead} cached input (${hit}% cache hit), ` +
+        `${used.output} output${price ? `, est $${cost.toPrecision(2)} per run` : ""}`);
+    }
+    for (const result of results.filter((result) => groupLabel(result) === label)) lines.push(`  ${result.status.padEnd(5)} ${result.dir}`);
+  }
+  return lines;
+}
+
+function loadResult(target) {
+  const dir = resolve(target);
+  if (!existsSync(join(dir, "run.json"))) return { skip: "no run.json" };
+  if (!existsSync(join(dir, "parent.jsonl"))) return { skip: "no parent.jsonl" };
+  // A saved grade is the result at run time; later edits to the folder cannot change it.
+  const saved = join(dir, "grade.json");
+  let result;
+  try {
+    result = existsSync(saved) ? JSON.parse(readFileSync(saved, "utf8")) : gradeRun(dir);
+  } catch (error) {
+    return { skip: `cannot grade: ${error.message.split("\n")[0]}` };
+  }
+  result.status ??= result.checks.every(({ ok }) => ok) ? "pass" : "fail";
+  return { ...result, dir };
+}
+
 async function main([command, target, option]) {
   if (command === "prepare" || command === "run" || command === "run-rpc") {
     if (option && option !== "--force-skill") throw new Error(`Unknown option: ${option}`);
     if (command === "run" && !process.stdin.isTTY) throw new Error("Run this case from an interactive terminal.");
-    const dir = prepare(target, { forced: option === "--force-skill" });
+    const dir = prepare(target, { forced: option === "--force-skill", setup: command === "prepare" ? undefined : setupStamp() });
     const { prompt, forced } = JSON.parse(readFileSync(join(dir, "run.json"), "utf8"));
     console.log(`Run directory: ${dir}`);
     console.log(`Grade: node ${import.meta.filename} grade ${dir}`);
@@ -352,26 +482,26 @@ async function main([command, target, option]) {
       main(["grade", dir]);
     }
   } else if (command === "grade" && target && !option) {
-    const { checks, notes, usage } = gradeRun(target);
+    const { status, checks, notes, usage } = gradeRun(target);
     for (const note of notes) console.log(`NOTE  ${note}`);
-    for (const { name, ok } of checks) console.log(`${ok ? "PASS" : "FAIL"}  ${name}`);
+    for (const kind of ["outcome", "process"]) {
+      console.log(`${kind === "outcome" ? "Outcome" : "Process"} checks:`);
+      for (const { name, ok } of checks.filter((check) => check.kind === kind)) console.log(`${ok ? "PASS" : "FAIL"}  ${name}`);
+    }
     for (const [model, used] of Object.entries(usage)) {
       console.log(`USAGE ${model}: ${used.calls} calls, ${used.input} new input, ${used.cacheRead} cached input, ${used.output} output`);
     }
-    if (checks.some(({ ok }) => !ok)) process.exitCode = 1;
+    console.log(`STATUS ${status}`);
+    if (status !== "pass") process.exitCode = 1;
   } else if (command === "summary" && target) {
-    // A saved grade is the result at run time; later edits to the folder cannot change it.
-    const results = process.argv.slice(3).map((dir) => {
-      const saved = join(resolve(dir), "grade.json");
-      return existsSync(saved) ? JSON.parse(readFileSync(saved, "utf8")) : gradeRun(dir);
-    });
-    for (const [name, { runs, perfect, checks, usage }] of Object.entries(summarizeRuns(results))) {
-      console.log(`${name}: ${perfect}/${runs} runs passed every check`);
-      for (const [check, passed] of Object.entries(checks)) console.log(`  ${passed}/${runs}  ${check}`);
-      for (const [model, used] of Object.entries(usage)) {
-        console.log(`  mean ${model}: ${used.calls} calls, ${used.input} new input, ${used.cacheRead} cached input, ${used.output} output`);
-      }
+    const results = [];
+    for (const dir of process.argv.slice(3)) {
+      const result = loadResult(dir);
+      if (result.skip) console.log(`SKIP ${dir}: ${result.skip}`);
+      else results.push(result);
     }
+    const prices = process.env.PI_AUTOPILOT_PRICES ? JSON.parse(readFileSync(process.env.PI_AUTOPILOT_PRICES, "utf8")) : {};
+    for (const line of formatSummary(results, prices)) console.log(line);
   } else {
     throw new Error("Usage: autopilot-harness.mjs run|run-rpc|prepare bug|feature|plan-only [--force-skill], grade RUN_DIR, or summary RUN_DIR...");
   }

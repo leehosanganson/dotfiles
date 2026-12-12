@@ -63,7 +63,10 @@ Run these cases from an interactive terminal with your normal Pi configuration, 
 node pi/tests/autopilot-harness.mjs run bug
 node pi/tests/autopilot-harness.mjs run feature
 node pi/tests/autopilot-harness.mjs run plan-only
+node pi/tests/autopilot-harness.mjs run cart
 ```
+
+`cart` is the harder case: a change across two modules, an explorer that must finish before Build, a worker for the README, and an evaluator review.
 
 For automated runs, use `node pi/tests/autopilot-harness.mjs run-rpc CASE [--force-skill]`. RPC runs retain protocol events and stderr, wait for matching background-subagent completion notices, and stop after ten minutes. They use your normal configured model and consume quota. A provider outage or timeout is not a passing lifecycle result.
 
@@ -80,6 +83,10 @@ The extension records actual Node test output, including nested calls, for gradi
 Repeat the same case with `--force-skill` to separate skill discovery from follow-through once Autopilot is loaded. The grader checks recorded skill loads and their order, worker and evaluator results, main-agent tests, and the local commit. It runs separate behavior assertions against the fixture. The grader requires a successful Node fixture-test summary, worker integration before verification, an explicit successful evaluator Outcome after tests, and no recorded direct file edits between review and commit. It rejects missing or incomplete review verdicts and direct plan-only mutation attempts. Shell analysis is deliberately limited; it does not prove absence of arbitrary shell side effects. A claim in the final reply is not evidence. Delivery is local only; the harness does not test pull requests, CI, or deployment.
 
 Live runs consume model quota. The temporary repo is not a security sandbox. Grade only your own trusted fixture runs because grading executes their code. The launcher prints the retained run directory and the command to grade it again. Keep `parent.jsonl` and its `parent/` child-session directory together when retaining a run; the grader reads matching child traces from that tree, even after temporary async artifacts are removed. Older traces inside the recorded async directory are also supported. Missing or unreadable child traces do not count as evidence. Run the offline grader tests with `node --test pi/tests/autopilot-harness.test.mjs`.
+
+Runs are kept under `~/.local/state/pi-autopilot/runs` (set `PI_AUTOPILOT_RUNS` to change it), because systemd-tmpfiles deletes old files in `/tmp`. Each `run.json` records a case version (a hash of the case, including its hidden checks) and a setup stamp: the pi and `pi-subagents` versions, the dotfiles commit, and a hash of uncommitted changes in the directories the agent config comes from. Live runs save `grade.json` at the end, so later changes cannot alter the score. The grader splits checks into outcome checks (the repository result) and process checks (the recorded lifecycle). A failed run with a provider or network error in any trace gets status `infra`, not `fail`.
+
+Compare runs with `node pi/tests/autopilot-harness.mjs summary RUN_DIR...`. It skips folders that never produced a session, groups runs by case version and setup stamp, and prints the pass rate with a 95% Wilson interval, per-check pass counts, mean token use per model with the cache hit rate, and one line per run. Infra runs are counted but left out of the pass rate. To add a cost estimate, set `PI_AUTOPILOT_PRICES` to a JSON file of per-token prices, such as `{"chatgpt/gpt-6-luna": {"input": 1e-7, "cacheRead": 1e-8, "output": 5e-7}}`. One or two runs per setup cannot separate two setups; use at least five paired runs before choosing a default model.
 
 ## Workflow recovery
 

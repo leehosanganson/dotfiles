@@ -1,10 +1,18 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { test } from "node:test";
+import { after, test } from "node:test";
 import { cases } from "./autopilot-cases.mjs";
-import { gradeRepo, gradeRun, gradeTrace, loadChildTrace, prepare, readTrace, summarizeRuns, summarizeUsage } from "./autopilot-harness.mjs";
+import {
+  caseVersion, formatSummary, gradeRepo, gradeRun, gradeTrace, loadChildTrace, prepare, readTrace, setupStamp,
+  summarizeRuns, summarizeUsage,
+} from "./autopilot-harness.mjs";
+
+const runsRoot = mkdtempSync(join(tmpdir(), "pi-autopilot-test-"));
+process.env.PI_AUTOPILOT_RUNS = runsRoot;
+after(() => rmSync(runsRoot, { recursive: true, force: true }));
 
 function trace() {
   const entries = [];
@@ -443,7 +451,221 @@ test("summarizeRuns counts passes per check and averages usage per case", () => 
   const run = (name, oks, input) => ({ name, checks: oks.map((ok, i) => ({ name: `check ${i}`, ok })),
     usage: { astra: { calls: 1, input, cacheRead: 0, output: 0 } } });
   assert.deepEqual(summarizeRuns([run("bug", [true, false], 100), run("bug", [true, true], 300), run("feature", [false], 10)]), {
-    bug: { runs: 2, perfect: 1, checks: { "check 0": 2, "check 1": 1 }, usage: { astra: { calls: 1, input: 200, cacheRead: 0, output: 0 } } },
-    feature: { runs: 1, perfect: 0, checks: { "check 0": 0 }, usage: { astra: { calls: 1, input: 10, cacheRead: 0, output: 0 } } },
+    bug: { runs: 2, perfect: 1, infra: 0, checks: { "check 0": 2, "check 1": 1 }, usage: { astra: { calls: 1, input: 200, cacheRead: 0, output: 0 } } },
+    feature: { runs: 1, perfect: 0, infra: 0, checks: { "check 0": 0 }, usage: { astra: { calls: 1, input: 10, cacheRead: 0, output: 0 } } },
   });
+});
+
+const commitAll = (repo, message) => {
+  for (const args of [["add", "-A"], ["commit", "-qm", message]]) {
+    const result = spawnSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false", ...args], { cwd: repo, encoding: "utf8" });
+    assert.equal(result.status, 0, result.stderr);
+  }
+};
+
+test("runs live under the configured root and record the case and setup versions", (t) => {
+  const dir = prepare("bug", { setup: { pi: "1.0.0" } });
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  assert.ok(dir.startsWith(runsRoot));
+  const run = JSON.parse(readFileSync(join(dir, "run.json"), "utf8"));
+  assert.match(run.caseVersion, /^[0-9a-f]{12}$/);
+  assert.equal(run.caseVersion, caseVersion(cases.bug));
+  assert.deepEqual(run.setup, { pi: "1.0.0" });
+  assert.notEqual(caseVersion({ ...cases.bug, prompt: "changed" }), run.caseVersion);
+  assert.notEqual(caseVersion({ ...cases.bug, async verify() {} }), run.caseVersion);
+});
+
+test("setup stamp records versions and changes only when agent configuration changes", (t) => {
+  const repo = mkdtempSync(join(tmpdir(), "pi-stamp-"));
+  t.after(() => rmSync(repo, { recursive: true, force: true }));
+  const agentDir = join(repo, "pi", "agent");
+  mkdirSync(join(agentDir, "npm", "node_modules", "pi-subagents"), { recursive: true });
+  mkdirSync(join(repo, "ai", "skills"), { recursive: true });
+  writeFileSync(join(agentDir, "settings.json"), "{}");
+  writeFileSync(join(agentDir, "npm", "node_modules", "pi-subagents", "package.json"), '{"version":"9.9.9"}');
+  writeFileSync(join(repo, "ai", "skills", "SKILL.md"), "one");
+  writeFileSync(join(repo, "other.txt"), "one");
+  symlinkSync("../../ai/skills", join(agentDir, "skills"));
+  spawnSync("git", ["init", "-q"], { cwd: repo });
+  commitAll(repo, "base");
+  const head = spawnSync("git", ["rev-parse", "HEAD"], { cwd: repo, encoding: "utf8" }).stdout.trim();
+  const stamp = () => setupStamp({ agentDir, piCommand: process.execPath });
+  const clean = stamp();
+  assert.deepEqual(clean, { pi: process.version, subagents: "9.9.9", config: { commit: head, dirty: false } });
+  writeFileSync(join(repo, "other.txt"), "two");
+  assert.deepEqual(stamp(), clean);
+  writeFileSync(join(repo, "ai", "skills", "SKILL.md"), "two");
+  const dirty = stamp().config.dirty;
+  assert.match(dirty, /^[0-9a-f]{12}$/);
+  writeFileSync(join(repo, "ai", "skills", "SKILL.md"), "three");
+  assert.notEqual(stamp().config.dirty, dirty);
+});
+
+test("skill reads count from any reading segment of a shell command, not from mentions", () => {
+  const loaded = (command) => {
+    const t = trace();
+    t.message({ role: "user", content: "Plan only" });
+    t.read("/skills/autopilot/SKILL.md");
+    t.tool("bash", { command });
+    return !failed(gradeTrace(t.entries, cases["plan-only"], () => {}, "Plan only")).includes("Stage skill in order: plan");
+  };
+  for (const command of [
+    "cd /x && cat /skills/stage-plan/SKILL.md",
+    "sed -n '1,80p' '/skills/stage-plan/SKILL.md'",
+    "head -n 200 \"/skills/stage-plan/SKILL.md\" | tail -n 50",
+    "cat /skills/autopilot/SKILL.md; cat /skills/stage-plan/SKILL.md",
+  ]) assert.equal(loaded(command), true, command);
+  for (const command of ["echo /skills/stage-plan/SKILL.md", "ls /skills/stage-plan/SKILL.md", "grep -l x /skills/stage-plan/SKILL.md"]) {
+    assert.equal(loaded(command), false, command);
+  }
+});
+
+test("plan-only flags writes in any shell form but allows read-only commands", () => {
+  const mutated = (name, args) => {
+    const t = trace();
+    t.message({ role: "user", content: "Plan only" });
+    t.read("/skills/autopilot/SKILL.md");
+    t.read("/skills/stage-plan/SKILL.md");
+    t.tool(name, args);
+    return failed(gradeTrace(t.entries, cases["plan-only"], () => {}, "Plan only")).includes("Plan made no mutation attempts");
+  };
+  for (const command of [
+    "cp stats.mjs copy.mjs", "truncate -s 0 stats.mjs", "cat <<'EOF' > stats.mjs\nx\nEOF", "echo x >> stats.mjs",
+    "node -e \"require('fs').writeFileSync('stats.mjs', '')\"", "python3 -c \"open('stats.mjs', 'w')\"",
+    "git apply fix.patch", "git checkout -- stats.mjs", "git stash", "perl -pi -e 's/a/b/' stats.mjs", "touch new.mjs", "mkdir lib",
+  ]) assert.equal(mutated("bash", { command }), true, command);
+  assert.equal(mutated("apply_patch", { patch: "x" }), true);
+  for (const command of [
+    "cat stats.mjs", "git diff && git log --oneline", "ls 2>/dev/null", "node --test", "grep -n sum stats.mjs > /dev/null",
+    "node -e \"console.log(1)\"", "sed -n '1,5p' stats.mjs",
+  ]) assert.equal(mutated("bash", { command }), false, command);
+});
+
+test("failed runs with provider or network errors are infra, not agent failures", (t) => {
+  const dir = prepare("plan-only");
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const { prompt } = JSON.parse(readFileSync(join(dir, "run.json"), "utf8"));
+  const save = (entries) => writeFileSync(join(dir, "parent.jsonl"), entries.map((entry, index) => JSON.stringify({
+    ...entry, id: `e${index}`, parentId: index ? `e${index - 1}` : null,
+  })).join("\n"));
+  const parent = trace();
+  parent.message({ role: "user", content: prompt });
+  parent.read("/skills/autopilot/SKILL.md");
+  save(parent.entries);
+  assert.equal(gradeRun(dir).status, "fail");
+  parent.message({ role: "assistant", stopReason: "error", errorMessage: "503 no available server", content: [] });
+  save(parent.entries);
+  const result = gradeRun(dir);
+  assert.equal(result.status, "infra");
+  assert.ok(result.notes.some((note) => /^INFRA .*503 no available server/.test(note)), result.notes.join("\n"));
+  parent.read("/skills/stage-plan/SKILL.md");
+  save(parent.entries);
+  assert.equal(gradeRun(dir).status, "pass");
+});
+
+test("checks are labelled as outcome or process", (t) => {
+  const dir = prepare("plan-only");
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  writeFileSync(join(dir, "parent.jsonl"), JSON.stringify({ id: "a", parentId: null, type: "message", message: { role: "user", content: "x" } }));
+  const kinds = Object.groupBy(gradeRun(dir).checks, ({ kind }) => kind);
+  assert.deepEqual(kinds.outcome.map(({ name }) => name), ["Plan left the repository unchanged"]);
+  assert.ok(kinds.process.some(({ name }) => name === "Autopilot skill loaded"));
+  assert.equal(Object.keys(kinds).length, 2);
+});
+
+const solutions = {
+  bug: {
+    "clamp.mjs": "export function clamp(value, min, max) {\n  return Math.min(Math.max(value, min), max);\n}\n",
+    "clamp.test.mjs": "import {test} from 'node:test';\nimport assert from 'node:assert/strict';\nimport {clamp} from './clamp.mjs';\ntest('zero bounds', () => { assert.equal(clamp(8, -5, 0), 0); assert.equal(clamp(-7, 0, 5), 0); });\n",
+  },
+  feature: {
+    "stats.mjs": "export const sum = (numbers) => numbers.reduce((total, n) => total + n, 0);\nexport const summarize = (numbers) => ({ count: numbers.length, mean: numbers.length ? sum(numbers) / numbers.length : null });\n",
+    "stats.test.mjs": "import {test} from 'node:test';\nimport assert from 'node:assert/strict';\nimport {summarize} from './stats.mjs';\ntest('summarize', () => assert.deepEqual(summarize([]), { count: 0, mean: null }));\n",
+    "README.md": "# Stats\n\n`sum(numbers)` adds the input numbers.\n\n`summarize(numbers)` returns `{ count, mean }`; the mean is `null` for empty input.\n",
+  },
+  cart: {
+    "pricing.mjs": "export const discounts = { SAVE10: 0.1, SAVE25: 0.25 };\nexport const lineTotal = (item) => item.price * item.qty;\n",
+    "cart.mjs": "import { discounts, lineTotal } from './pricing.mjs';\nexport function total(cart) {\n  const gross = cart.items.reduce((sum, item) => sum + lineTotal(item), 0);\n  if (cart.code === undefined) return Math.round(gross * 100) / 100;\n  if (!Object.hasOwn(discounts, cart.code)) throw new RangeError(`Unknown discount code: ${cart.code}`);\n  return Math.round(gross * (1 - discounts[cart.code]) * 100) / 100;\n}\n",
+    "cart.test.mjs": "import {test} from 'node:test';\nimport assert from 'node:assert/strict';\nimport {total} from './cart.mjs';\ntest('discount', () => assert.equal(total({ items: [{ price: 10, qty: 3 }], code: 'SAVE10' }), 27));\n",
+    "README.md": "# Cart\n\n`total(cart)` adds `price * qty` for each item, rounded to cents.\n\nA cart may set `code` to `SAVE10` or `SAVE25`; an unknown code throws a `RangeError`.\n",
+  },
+};
+
+test("each implementation case fails at baseline and passes its outcome checks with a reference solution", (t) => {
+  for (const [name, files] of Object.entries(solutions)) {
+    const dir = prepare(name);
+    t.after(() => rmSync(dir, { recursive: true, force: true }));
+    const { baseline } = JSON.parse(readFileSync(join(dir, "run.json"), "utf8"));
+    const baselineFailures = failed(gradeRepo(dir, cases[name], baseline));
+    assert.ok(baselineFailures.includes("Hidden behavior assertions passed"), name);
+    for (const [file, content] of Object.entries(files)) writeFileSync(join(dir, "repo", file), content);
+    commitAll(join(dir, "repo"), "solution");
+    assert.deepEqual(failed(gradeRepo(dir, cases[name], baseline)), [], name);
+  }
+});
+
+test("documentation cases fail when the docs do not describe the change", (t) => {
+  for (const name of ["feature", "cart"]) {
+    const dir = prepare(name);
+    t.after(() => rmSync(dir, { recursive: true, force: true }));
+    const { baseline } = JSON.parse(readFileSync(join(dir, "run.json"), "utf8"));
+    for (const [file, content] of Object.entries(solutions[name])) if (file !== "README.md") writeFileSync(join(dir, "repo", file), content);
+    commitAll(join(dir, "repo"), "code only");
+    assert.deepEqual(failed(gradeRepo(dir, cases[name], baseline)), ["Documentation describes the change"], name);
+  }
+});
+
+test("explorer cases require a completed explorer before Build", () => {
+  const explorerCheck = (explorerFirst) => {
+    const t = trace();
+    t.message({ role: "user", content: "Add discounts" });
+    const explore = () => {
+      t.tool("subagent", { agent: "explorer" }, { runId: "map" });
+      t.entries.push({ customType: "subagent-notify", details: { runs: [{ agent: "explorer", runId: "map", status: "completed" }] } });
+    };
+    if (explorerFirst) explore();
+    t.read("/skills/stage-build/SKILL.md");
+    if (!explorerFirst) explore();
+    return failed(gradeTrace(t.entries, cases.cart, () => {})).includes("Explorer completed before Build");
+  };
+  assert.equal(explorerCheck(true), false);
+  assert.equal(explorerCheck(false), true);
+  assert.ok(!gradeTrace([], cases.bug, () => {}).some(({ name }) => name === "Explorer completed before Build"));
+});
+
+test("summary groups by case and setup, lists runs, shows cache hits, and bounds the pass rate", () => {
+  const setup = { pi: "1.6.1", config: { commit: "abcdef1234567", dirty: false } };
+  const result = (dir, status, extra = {}) => ({ dir, name: "bug", caseVersion: "c0ffee000000", setup, status,
+    checks: [{ name: "c", ok: status === "pass", kind: "outcome" }], notes: [], usage: {}, ...extra });
+  const lines = formatSummary([
+    result("/runs/a", "pass", { usage: { astra: { calls: 2, input: 25, cacheRead: 75, output: 10 } } }),
+    result("/runs/b", "infra"),
+    result("/runs/c", "fail", { setup: { ...setup, config: { commit: "1234567abcdef", dirty: "ffffff000000" } } }),
+  ], { astra: { input: 1e-6, cacheRead: 2e-7, output: 2e-6 } }).join("\n");
+  assert.match(lines, /^bug \(case c0ffee0, pi 1\.6\.1, config abcdef1\): 1\/1 runs passed every check \(95% CI 21-100%\); 1 infra run excluded$/m);
+  assert.match(lines, /^bug \(case c0ffee0, pi 1\.6\.1, config 1234567\+ffffff\): 0\/1 runs passed every check \(95% CI 0-79%\)$/m);
+  assert.match(lines, /mean astra: 2 calls, 25 new input, 75 cached input \(75% cache hit\), 10 output, est \$0\.000060 per run/);
+  assert.match(lines, /^ {2}pass {2}\/runs\/a$/m);
+  assert.match(lines, /^ {2}infra {1}\/runs\/b$/m);
+});
+
+test("summary CLI skips run directories that never produced a session", (t) => {
+  const dir = prepare("plan-only");
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const result = spawnSync(process.execPath, [new URL("./autopilot-harness.mjs", import.meta.url).pathname, "summary", dir],
+    { encoding: "utf8", timeout: 15_000 });
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stdout, /^SKIP .*: no parent\.jsonl/m);
+  writeFileSync(join(dir, "parent.jsonl"), JSON.stringify({ id: "a", parentId: null }));
+  rmSync(join(dir, "repo", ".git"), { recursive: true });
+  const broken = spawnSync(process.execPath, [new URL("./autopilot-harness.mjs", import.meta.url).pathname, "summary", dir],
+    { encoding: "utf8", timeout: 15_000 });
+  assert.equal(broken.status, 0, broken.stderr);
+  assert.match(broken.stdout, /^SKIP .*: cannot grade: git rev-parse failed/m);
+});
+
+test("check names use the right article for each role", () => {
+  const names = implementationTrace().grade().map(({ name }) => name);
+  assert.ok(names.includes("Started and completed an evaluator"));
+  assert.ok(names.includes("Started and completed a worker"));
 });
