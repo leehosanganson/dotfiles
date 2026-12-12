@@ -19,6 +19,21 @@ Start with [`settings.json`](.pi/agent/settings.json). It groups Pi preferences,
 | Langfuse tracing                                                       | The pinned `git:github.com/leehosanganson/pi-observability-plugin` fork in `packages`, for `PI_LANGFUSE_TRACE_NAME` ([upstream PR](https://github.com/langfuse/pi-observability-plugin/pull/61)); return to `npm:@langfuse/pi-observability-plugin` once released. Credentials and the trace name template come from variables exported by `zsh/.config/zsh/config`. `LANGFUSE_TRACING_ENABLED=false pi` turns it off for one run. |
 | Session focus, todo display, and automatic continuation                | `/goal`, `/todos`, `/todo-continue`, `/auto-continue`; these do not edit `settings.json`                                                                                                                                                                                                                                                                                                                                           |
 
+## Bring-up on a new machine or sandbox
+
+Requirements:
+
+- pi-coding-agent 1.6.1, the version this configuration is tested with, and Node.js 22.19 or later (pi's own requirement). `pi/bootstrap.sh` checks both.
+- The `pi/` and `ai/` trees from one checkout, with `ai/` beside `pi/`. The checkout can live anywhere: the agent-directory links are relative, and the System One package is reached through the link `pi/.pi/agent/system-one`.
+- Network for the first run. pi installs the packages listed in `settings.json`, which are pinned to the versions this setup was tested with, into `~/.pi/agent/npm` and `~/.pi/agent/git`. A machine without network needs those two directories copied from a machine that has them.
+
+Steps:
+
+1. Run `bash pi/bootstrap.sh` from the checkout. It checks pi and Node, then links `~/.pi` to `pi/.pi`. It is idempotent and refuses to replace a different `~/.pi`. On a stow workstation, the existing stow link already matches, so it changes nothing.
+2. Model access. The LiteLLM provider in `models.json` uses `LITELLM_API_KEY` when it is set, and otherwise reads `~/.config/sops-nix/secrets/litellm-pi-api-key`. Pi's models documentation lists environment interpolation only for `apiKey` and headers, so edit `providers.litellm.baseUrl` in `models.json` when your LiteLLM host differs. System One's decision provider in `pi-system-one.json` has the same endpoint setting, and reads its key file on each call with no environment override. Startup and `pi --list-models` do not need a key; model calls fail until one is configured.
+3. Optional tools. `gh` is used by the PR-watch extension and PR workflows. `nixd` and `yaml-language-server` are language servers in `lsp.json`; a missing binary affects only its own server. `web-search.json` points web search at a homelab SearXNG instance; elsewhere, search fails on network errors while HTTP fetch still works. Edit `searxngBaseUrl` or disable search there.
+4. Verify. `node --test pi/tests/portability-smoke.test.mjs` copies the checkout to a scratch directory with a fresh HOME, runs the bootstrap, and checks `--version`, `--list-models`, and that System One and pi-subagents load over RPC. It needs no network or key. It skips with a message when `pi` or the installed npm packages are not available. Set `PI_BIN` to choose a binary.
+
 ## Shared guidance and Pi adapters
 
 `ai/.config/ai/` owns harness-neutral roles, skills, output styles, and workflow policy. Pi loads these through the `AGENTS.md`, `agents`, `skills`, and `output-styles` links in its agent directory. Keep Pi tool names, settings, permissions, and runtime checks in `pi/`; adapters support shared policy rather than redefining delegation or delivery authorization.
