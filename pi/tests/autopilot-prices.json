@@ -1,0 +1,38 @@
+{
+  "_source": "OpenRouter public models API (openrouter.ai/api/v1/models and /models/typesafe/jev-1.14/endpoints), fetched 2026-12-12. USD per token, prompts under 272k tokens. ChatGPT-subscription models are flat-rate; their entries use the matching OpenAI API list price as an API-equivalent value, not real spend. unsloth/qwen-3.8 runs on local hardware and is priced at 0.",
+  "chatgpt/gpt-6.3-astra": {
+    "input": 8e-6,
+    "cacheRead": 4e-7,
+    "output": 4e-5
+  },
+  "chatgpt/gpt-6-astra": {
+    "input": 1e-5,
+    "cacheRead": 1e-6,
+    "output": 5e-5
+  },
+  "chatgpt/gpt-6-luna": {
+    "input": 1e-7,
+    "cacheRead": 1e-8,
+    "output": 5e-7
+  },
+  "openrouter/gpt-6-luna": {
+    "input": 1e-7,
+    "cacheRead": 1e-8,
+    "output": 5e-7
+  },
+  "openrouter/deepseek-v4-flash": {
+    "input": 9e-8,
+    "cacheRead": 1.8e-8,
+    "output": 1.8e-7
+  },
+  "system-one/typesafe/jev-1.14-20261014": {
+    "input": 4.2e-8,
+    "cacheRead": 4.2e-8,
+    "output": 0
+  },
+  "unsloth/qwen-3.8": {
+    "input": 0,
+    "cacheRead": 0,
+    "output": 0
+  }
+}

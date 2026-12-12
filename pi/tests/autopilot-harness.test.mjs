@@ -1052,3 +1052,23 @@ test("a run whose notified child left no trace is incomplete, with a note", (t) 
   assert.match(grade.reason, /child trace missing for gone-1/);
   assert.ok(grade.notes.includes("child gone-1 trace missing or unreadable"));
 });
+
+test("the summary prices each group per run and per passing run", () => {
+  const setup = { pi: "1.6.1", config: { commit: "abcdef1234567", dirty: false } };
+  const run = (dir, ok) => ({ name: "bug", caseVersion: "c0ffee000000", setup, dir, status: ok ? "pass" : "fail", notes: [],
+    checks: [{ name: "c", ok }], usage: { big: { calls: 1, input: 1000, cacheRead: 0, output: 0 }, free: { calls: 1, input: 5, cacheRead: 0, output: 0 } } });
+  const prices = { big: { input: 0.001, cacheRead: 0, output: 0 } };
+  const lines = formatSummary([run("/runs/a", true), run("/runs/b", false)], prices).join("\n");
+  assert.match(lines, /^ {2}est total \$1\.0 per run, \$2\.0 per passing run \(unpriced: free\)$/m);
+});
+
+test("the tracked price file covers every configured model and the judge", () => {
+  const prices = JSON.parse(readFileSync(new URL("./autopilot-prices.json", import.meta.url), "utf8"));
+  const models = JSON.parse(readFileSync(new URL("../.pi/agent/models.json", import.meta.url), "utf8")).providers.litellm.models;
+  for (const { id } of models) assert.ok(prices[id], `${id} needs a price`);
+  assert.ok(Object.keys(prices).some((key) => key.startsWith("system-one/")), "the judge needs a price");
+  for (const [key, price] of Object.entries(prices)) {
+    if (key.startsWith("_")) continue;
+    for (const field of ["input", "cacheRead", "output"]) assert.equal(typeof price[field], "number", `${key}.${field}`);
+  }
+});

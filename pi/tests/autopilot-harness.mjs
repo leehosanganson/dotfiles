@@ -571,6 +571,10 @@ function wilson(passed, runs, z = 1.96) {
   return `${Math.round(100 * (center - margin) / scale)}-${Math.round(100 * (center + margin) / scale)}%`;
 }
 
+function costOf(used, price) {
+  return used.input * price.input + used.cacheRead * price.cacheRead + used.output * price.output;
+}
+
 export function formatSummary(results, prices = {}) {
   const lines = [];
   for (const [label, { runs, perfect, infra, unverifiable, incomplete, checks, usage, excludedUsage }] of Object.entries(summarizeRuns(results))) {
@@ -583,13 +587,21 @@ export function formatSummary(results, prices = {}) {
     for (const [model, used] of Object.entries(usage)) {
       const hit = used.input + used.cacheRead ? Math.round(100 * used.cacheRead / (used.input + used.cacheRead)) : 0;
       const price = prices[model];
-      const cost = price && used.input * price.input + used.cacheRead * price.cacheRead + used.output * price.output;
+      const cost = price && costOf(used, price);
       lines.push(`  mean ${model}: ${used.calls} calls, ${used.input} new input, ${used.cacheRead} cached input (${hit}% cache hit), ` +
         `${used.output} output${price ? `, est $${cost.toPrecision(2)} per run` : ""}`);
     }
+    const priced = Object.keys(usage).filter((model) => prices[model]);
+    if (priced.length) {
+      const perRun = priced.reduce((sum, model) => sum + costOf(usage[model], prices[model]), 0);
+      const unpriced = Object.keys(usage).filter((model) => !prices[model]);
+      lines.push(`  est total $${perRun.toPrecision(2)} per run, ` +
+        `${perfect ? `$${(perRun * runs / perfect).toPrecision(2)}` : "n/a"} per passing run` +
+        (unpriced.length ? ` (unpriced: ${unpriced.join(", ")})` : ""));
+    }
     for (const [model, used] of Object.entries(excludedUsage)) {
       const price = prices[model];
-      const cost = price && used.input * price.input + used.cacheRead * price.cacheRead + used.output * price.output;
+      const cost = price && costOf(used, price);
       lines.push(`  excluded spend (not in pass rate): ${model} ${used.calls} calls, ${used.input} new input, ` +
         `${used.cacheRead} cached input, ${used.output} output${price ? `, est $${cost.toPrecision(2)} total` : ""}`);
     }
@@ -687,7 +699,8 @@ async function main([command, target, option]) {
       if (result.skip) console.log(`SKIP ${dir}: ${result.skip}`);
       else results.push(result);
     }
-    const prices = process.env.PI_AUTOPILOT_PRICES ? JSON.parse(readFileSync(process.env.PI_AUTOPILOT_PRICES, "utf8")) : {};
+    const prices = Object.fromEntries(Object.entries(JSON.parse(readFileSync(
+      process.env.PI_AUTOPILOT_PRICES || new URL("./autopilot-prices.json", import.meta.url), "utf8"))).filter(([key]) => !key.startsWith("_")));
     for (const line of formatSummary(results, prices)) console.log(line);
   } else {
     throw new Error("Usage: autopilot-harness.mjs run|run-rpc|prepare bug|feature|plan-only [--force-skill], grade RUN_DIR, or summary RUN_DIR...");
