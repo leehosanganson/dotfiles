@@ -5,7 +5,7 @@ import {
   getAgentDir,
 } from "@earendil-works/pi-coding-agent";
 import { registerSystemOneCommands, type SessionStore } from "./commands.ts";
-import { createSessionConfig } from "./config.ts";
+import { createSessionConfig, invalidSettingsConfig } from "./config.ts";
 import { loadStoredConfig } from "./persistence.ts";
 import { installAutomaticDecisionAdvice } from "./auto-advisor.ts";
 
@@ -27,14 +27,10 @@ export default function piSystemOneExtension(pi: ExtensionAPI) {
     );
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
-    try {
-      store.session = createSessionConfig(process.env);
-    } catch {
-      store.session = createSessionConfig({});
-    }
+    store.session = invalidSettingsConfig(process.env);
     // Headless pi drops ui.notify; without stderr, judge calls would silently use the fallback config.
     pi.on("session_start", (_event, ctx) => {
-      const text = `System One: ${message}. Ignoring saved settings; fix them or run /so config.`;
+      const text = `System One: ${message}. Ignoring saved settings and turning automatic advice off; fix them or run /so config.`;
       if (ctx.hasUI) ctx.ui.notify(text, "warning");
       else process.stderr.write(`system-one: ${text}\n`);
     });

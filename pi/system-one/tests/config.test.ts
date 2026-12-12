@@ -254,3 +254,23 @@ describe("config", () => {
     assert.match(shown, /timeout: 10000ms/);
   });
 });
+
+describe("invalid saved settings", () => {
+  it("turn automatic advice off instead of judging with the active model", async () => {
+    const { invalidSettingsConfig, automaticAdviceEnabled } =
+      await import("../src/config.ts");
+    assert.equal(automaticAdviceEnabled(invalidSettingsConfig({}), {}), false);
+    // An explicit environment override still wins.
+    assert.equal(
+      automaticAdviceEnabled(invalidSettingsConfig({}), {
+        SYSTEM_ONE_ADVISORY_ENABLED: "true",
+      }),
+      true,
+    );
+    // A bad environment value cannot make the fallback throw.
+    assert.equal(
+      invalidSettingsConfig({ SYSTEM_ONE_TIMEOUT_MS: "nope" }).advisoryEnabled,
+      false,
+    );
+  });
+});

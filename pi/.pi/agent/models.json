@@ -7,7 +7,7 @@
       "models": [
         {
           "id": "openrouter/deepseek-v4-flash",
-          "name": "openrouter/deepseek-v4-flash",
+          "name": "openrouter/deepseek-v4-flash (paid)",
           "reasoning": true,
           "input": ["text"],
           "contextWindow": 200000,
@@ -15,7 +15,7 @@
         },
         {
           "id": "openrouter/gpt-6-luna",
-          "name": "openrouter/gpt-6-luna",
+          "name": "openrouter/gpt-6-luna (paid)",
           "reasoning": true,
           "thinkingLevelMap": {
             "off": null,

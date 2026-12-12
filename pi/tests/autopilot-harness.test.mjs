@@ -1063,7 +1063,11 @@ test("the summary prices each group per run and per passing run", () => {
     checks: [{ name: "c", ok }], usage: { big: { calls: 1, input: 1000, cacheRead: 0, output: 0 }, free: { calls: 1, input: 5, cacheRead: 0, output: 0 } } });
   const prices = { big: { input: 0.001, cacheRead: 0, output: 0 } };
   const lines = formatSummary([run("/runs/a", true), run("/runs/b", false)], prices).join("\n");
-  assert.match(lines, /^ {2}est total \$1\.0 per run, \$2\.0 per passing run \(unpriced: free\)$/m);
+  assert.match(lines, /^ {2}est total \$1\.0 per run, \$2\.0 per passing run \(paid \$1\.0, flat-rate API-equivalent \$0\.0; unpriced: free\)$/m);
+  // A flat-rate subscription model is priced for comparison only, and the summary says so.
+  const flat = formatSummary([run("/runs/a", true)], { big: { ...prices.big, flatRate: true } }).join("\n");
+  assert.match(flat, /^ {2}mean big: .*est \$1\.0 per run \(flat-rate, API-equivalent\)$/m);
+  assert.match(flat, /\(paid \$0\.0, flat-rate API-equivalent \$1\.0; unpriced: free\)$/m);
 });
 
 test("the tracked price file covers every configured model and the judge", () => {
@@ -1074,6 +1078,8 @@ test("the tracked price file covers every configured model and the judge", () =>
   for (const [key, price] of Object.entries(prices)) {
     if (key.startsWith("_")) continue;
     for (const field of ["input", "cacheRead", "output"]) assert.equal(typeof price[field], "number", `${key}.${field}`);
+    // ChatGPT models are billed by subscription, so their list prices must be marked as comparison-only.
+    assert.equal(price.flatRate === true, key.startsWith("chatgpt/"), `${key}.flatRate`);
   }
 });
 
@@ -1114,4 +1120,54 @@ test("a passing run whose notified child left no trace is incomplete, and the su
   const summary = formatSummary([{ ...grade, dir }]).join("\n");
   assert.match(summary, /incomplete .*: child trace missing for gone-2/);
   assert.match(summary, /^ {4}note: child gone-2 trace missing or unreadable$/m);
+});
+
+test("the summary shows the pass rate with excluded runs counted as not passing, and flags small groups", () => {
+  const setup = { pi: "1.6.1", config: { commit: "abcdef1234567", dirty: false } };
+  const base = { name: "bug", caseVersion: "c0ffee000000", setup, notes: [], usage: {} };
+  const lines = formatSummary([
+    { ...base, dir: "/runs/a", status: "pass", checks: [{ name: "c", ok: true }] },
+    { ...base, dir: "/runs/b", status: "infra", checks: [] },
+    { ...base, dir: "/runs/c", status: "unverifiable", checks: [] },
+  ]).join("\n");
+  assert.match(lines, /^ {2}counting the 2 excluded runs as not passing: 1\/3 \(95% CI [^)]*\)$/m);
+  assert.match(lines, /^ {2}too few to compare: 1 graded run; use at least 5 per setup$/m);
+  const five = Array.from({ length: 5 }, (_, i) => ({ ...base, dir: `/runs/${i}`, status: "pass", checks: [{ name: "c", ok: true }] }));
+  const enough = formatSummary(five).join("\n");
+  assert.doesNotMatch(enough, /too few to compare|counting the/);
+});
+
+test("cache writes count as new input", () => {
+  const usage = summarizeUsage([[{ type: "message", message: { role: "assistant", model: "m", usage: { input: 10, cacheRead: 5, cacheWrite: 7, output: 1 } } }]]);
+  assert.deepEqual(usage, { m: { calls: 1, input: 17, cacheRead: 5, output: 1 } });
+});
+
+test("an incomplete run keeps the spend of child traces that were still running", (t) => {
+  const dir = prepare("plan-only");
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const assistant = (model, input) => ({ type: "message", id: `${model}-a`, parentId: "s", message: { role: "assistant", model, usage: { input, cacheRead: 0, output: 1 }, content: [] } });
+  writeFileSync(join(dir, "parent.jsonl"), [{ type: "session", id: "s" }, assistant("astra", 100)].map((line) => JSON.stringify(line)).join("\n"));
+  mkdirSync(join(dir, "parent", "child-1", "run-0"), { recursive: true });
+  writeFileSync(join(dir, "parent", "child-1", "run-0", "session.jsonl"),
+    [{ type: "session", id: "c" }, assistant("luna", 40)].map((line) => JSON.stringify(line)).join("\n") + '\n{"type":"mess');
+  const grade = harness.saveIncomplete(dir, "interrupted by SIGINT");
+  assert.deepEqual(grade.usage, { astra: { calls: 1, input: 100, cacheRead: 0, output: 1 }, luna: { calls: 1, input: 40, cacheRead: 0, output: 1 } });
+  assert.ok(grade.notes.includes("parent/child-1/run-0/session.jsonl ended mid-line; its last entry was dropped"), JSON.stringify(grade.notes));
+});
+
+test("a graded run notes a trace that ended mid-line", (t) => {
+  const dir = prepare("plan-only");
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const { prompt } = JSON.parse(readFileSync(join(dir, "run.json"), "utf8"));
+  writeFileSync(join(dir, "parent.jsonl"), [{ type: "session", id: "s" }, { type: "message", id: "u", parentId: "s", message: { role: "user", content: prompt } }]
+    .map((line) => JSON.stringify(line)).join("\n") + '\n{"type":"message","id":"x');
+  assert.ok(gradeRun(dir).notes.includes("parent.jsonl ended mid-line; its last entry was dropped"));
+});
+
+test("a run-rpc timeout saves the run as incomplete with the reason", (t) => {
+  const { env } = fakePi(t, "setInterval(() => {}, 1000);");
+  const result = spawnSync(process.execPath, [new URL("./autopilot-harness.mjs", import.meta.url).pathname, "run-rpc", "plan-only"],
+    { encoding: "utf8", timeout: 30_000, env: { ...env, PI_AUTOPILOT_TIMEOUT_MS: "1500" } });
+  assert.match(result.stdout, /^STATUS incomplete$/m, result.stdout + result.stderr);
+  assert.match(result.stdout, /^REASON timed out after 1500ms$/m);
 });

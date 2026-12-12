@@ -224,6 +224,8 @@ export function summarizeUsage(traces) {
     const total = usage[model ?? "unknown"] ??= { calls: 0, input: 0, cacheRead: 0, output: 0 };
     total.calls++;
     for (const key of ["input", "cacheRead", "output"]) total[key] += used[key] ?? 0;
+    // Cache writes are new input the provider processed; pi reports them apart from input.
+    total.input += used.cacheWrite ?? 0;
   }
   return usage;
 }
@@ -506,7 +508,8 @@ export function gradeRun(target) {
   const reason = status === "incomplete" ? `child trace missing for ${missing.join(", ")}` :
     status === "unverifiable" ? "fixture test output was redirected to a file and not captured" : undefined;
   return { name, caseVersion, grader: graderVersion, setup, forced, status, checks,
-    notes: [...infra, ...notes, ...missing.map((runId) => `child ${runId} trace missing or unreadable`)], usage: summarizeUsage(traces), reason };
+    notes: [...infra, ...notes, ...missing.map((runId) => `child ${runId} trace missing or unreadable`), ...cutTraceNotes(dir)],
+    usage: summarizeUsage(traces), reason };
 }
 
 // grade.json is the latest grade; keep each grader's result so a regrade does not erase history.
@@ -521,13 +524,43 @@ function saveGrade(dir) {
   return writeGrade(dir, gradeRun(dir));
 }
 
+// The parent trace and every child trace under the run's parent/ tree, as paths relative to the run folder.
+function traceFiles(dir) {
+  const files = existsSync(join(dir, "parent.jsonl")) ? ["parent.jsonl"] : [];
+  const walk = (folder) => {
+    for (const entry of readdirSync(join(dir, folder), { withFileTypes: true })) {
+      const path = join(folder, entry.name);
+      if (entry.isDirectory()) walk(path);
+      else if (entry.name.endsWith(".jsonl")) files.push(path);
+    }
+  };
+  if (existsSync(join(dir, "parent"))) walk("parent");
+  return files;
+}
+
+// readEntries drops a half-written last line; say so, because that line may hold the last usage record.
+function cutTraceNotes(dir) {
+  return traceFiles(dir).filter((file) => {
+    const last = readFileSync(join(dir, file), "utf8").trimEnd().split("\n").at(-1);
+    try { JSON.parse(last); return false; } catch { return last !== ""; }
+  }).map((file) => `${file} ended mid-line; its last entry was dropped`);
+}
+
 // A run whose trace cannot be graded, such as one killed before it wrote a session, still counts as a non-pass.
 export function saveIncomplete(dir, reason) {
   const { name, caseVersion, setup, forced = false } = JSON.parse(readFileSync(join(dir, "run.json"), "utf8"));
-  // Keep whatever spend the parent trace recorded, so a failed run does not look free.
-  let usage = {};
-  try { usage = summarizeUsage([readEntries(join(dir, "parent.jsonl"))]); } catch { /* No readable parent trace. */ }
-  return writeGrade(dir, { name, caseVersion, grader: graderVersion, setup, forced, status: "incomplete", checks: [], notes: [], usage, reason });
+  // Keep whatever spend the parent and its children recorded, including children still running, so a failed run does not look free.
+  const traces = [];
+  const sessions = new Set();
+  for (const file of traceFiles(dir)) {
+    try {
+      const trace = readEntries(join(dir, file));
+      const id = trace.find((entry) => entry.type === "session")?.id ?? file;
+      if (!sessions.has(id)) { sessions.add(id); traces.push(trace); }
+    } catch { /* An unreadable trace adds no spend. */ }
+  }
+  return writeGrade(dir, { name, caseVersion, grader: graderVersion, setup, forced, status: "incomplete", checks: [],
+    notes: cutTraceNotes(dir), usage: summarizeUsage(traces), reason });
 }
 
 export function saveGradeOrIncomplete(dir) {
@@ -602,21 +635,33 @@ export function formatSummary(results, prices = {}) {
     if (incomplete) excluded.push(`${incomplete} incomplete run${incomplete === 1 ? "" : "s"} counted as not passing`);
     lines.push(`${label}: ${perfect}/${runs} runs passed every check (95% CI ${wilson(perfect, runs)})` +
       (excluded.length ? `; ${excluded.join("; ")}` : ""));
+    // Excluding infra and unverifiable runs can flatter a setup that hits more of them; show the pessimistic rate too.
+    if (infra + unverifiable) {
+      lines.push(`  counting the ${infra + unverifiable} excluded runs as not passing: ${perfect}/${runs + infra + unverifiable} ` +
+        `(95% CI ${wilson(perfect, runs + infra + unverifiable)})`);
+    }
+    if (runs < 5) lines.push(`  too few to compare: ${runs} graded run${runs === 1 ? "" : "s"}; use at least 5 per setup`);
     for (const [check, passed] of Object.entries(checks)) lines.push(`  ${passed}/${runs}  ${check}`);
     for (const [model, used] of Object.entries(usage)) {
       const hit = used.input + used.cacheRead ? Math.round(100 * used.cacheRead / (used.input + used.cacheRead)) : 0;
       const price = prices[model];
       const cost = price && costOf(used, price);
       lines.push(`  mean ${model}: ${used.calls} calls, ${used.input} new input, ${used.cacheRead} cached input (${hit}% cache hit), ` +
-        `${used.output} output${price ? `, est $${cost.toPrecision(2)} per run` : ""}`);
+        `${used.output} output${price ? `, est $${cost.toPrecision(2)} per run${price.flatRate ? " (flat-rate, API-equivalent)" : ""}` : ""}`);
     }
     const priced = Object.keys(usage).filter((model) => prices[model]);
     if (priced.length) {
-      const perRun = priced.reduce((sum, model) => sum + costOf(usage[model], prices[model]), 0);
+      // Flat-rate subscription models are priced at their API list price to compare setups; that part is not billed.
+      const spend = (flatRate) => priced.filter((model) => Boolean(prices[model].flatRate) === flatRate)
+        .reduce((sum, model) => sum + costOf(usage[model], prices[model]), 0);
+      const paid = spend(false);
+      const flat = spend(true);
+      const perRun = paid + flat;
       const unpriced = Object.keys(usage).filter((model) => !prices[model]);
       lines.push(`  est total $${perRun.toPrecision(2)} per run, ` +
         `${perfect ? `$${(perRun * runs / perfect).toPrecision(2)}` : "n/a"} per passing run` +
-        (unpriced.length ? ` (unpriced: ${unpriced.join(", ")})` : ""));
+        ` (paid $${paid.toPrecision(2)}, flat-rate API-equivalent $${flat.toPrecision(2)}` +
+        `${unpriced.length ? `; unpriced: ${unpriced.join(", ")}` : ""})`);
     }
     for (const [model, used] of Object.entries(excludedUsage)) {
       const price = prices[model];
@@ -684,14 +729,15 @@ async function main([command, target, option]) {
       for (const signal of ["SIGINT", "SIGTERM"]) process.once(signal, interrupted);
       let harnessError;
       try {
-        await runRpc(dir);
+        await runRpc(dir, process.env.PI_AUTOPILOT_TIMEOUT_MS ? { timeoutMs: Number(process.env.PI_AUTOPILOT_TIMEOUT_MS) } : {});
       } catch (error) {
         // A failed RPC command or unreadable event is the harness's fault, not the agent's.
-        if (!error.harness) throw error;
+        if (!error.harness && !error.timeout) throw error;
         harnessError = error;
       } finally {
         for (const signal of ["SIGINT", "SIGTERM"]) process.off(signal, interrupted);
-        printGrade(harnessError ? saveIncomplete(dir, `harness error: ${harnessError.message.split("\n")[0]}`) : saveGradeOrIncomplete(dir));
+        printGrade(harnessError?.timeout ? saveIncomplete(dir, harnessError.message) :
+          harnessError ? saveIncomplete(dir, `harness error: ${harnessError.message.split("\n")[0]}`) : saveGradeOrIncomplete(dir));
       }
     }
     if (command === "run") {

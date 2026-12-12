@@ -52,6 +52,12 @@ test("explorer runs on cheap Luna while other roles inherit the Astra 6.3 parent
   for (const role of ["worker", "planner", "evaluator"]) assert.equal(agentOverrides[role].model, "inherit");
 });
 
+test("paid OpenRouter models say so in the model picker", () => {
+  for (const { id, name } of models.providers.litellm.models.filter(({ id }) => id.startsWith("openrouter/"))) {
+    assert.match(name, /\(paid\)$/, id);
+  }
+});
+
 test("children cannot reach a paid OpenRouter route, directly or through the quota alias", () => {
   // A child has no UI for the paid-switch warning, so paid spend stays a main-session choice.
   const paid = settings.subagents.modelScope.allow.filter((model) =>

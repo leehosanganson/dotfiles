@@ -29,7 +29,7 @@ export async function runRpc(dir, { timeoutMs = 600_000 } = {}) {
   let buffer = "";
   let failure;
   const deadline = setTimeout(() => {
-    failure = new Error(`Live case exceeded ${timeoutMs}ms; retained evidence at ${dir}`);
+    failure = Object.assign(new Error(`timed out after ${timeoutMs}ms`), { timeout: true });
     child.kill("SIGTERM");
   }, timeoutMs);
   child.stdout.on("data", (data) => {

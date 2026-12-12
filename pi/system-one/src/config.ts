@@ -184,6 +184,17 @@ export function parseAdvisoryOverride(value: string): boolean {
   throw new Error("SYSTEM_ONE_ADVISORY_ENABLED must be true or false (1 or 0)");
 }
 
+// Unreadable saved settings would otherwise leave the judge on the active (often big) model; keep advice off until fixed.
+export function invalidSettingsConfig(
+  env: SystemOneEnv = process.env,
+): SessionConfig {
+  try {
+    return createSessionConfig(env, { advisoryEnabled: false });
+  } catch {
+    return createSessionConfig({}, { advisoryEnabled: false });
+  }
+}
+
 export function automaticAdviceEnabled(
   session: SessionConfig,
   env: SystemOneEnv = process.env,
