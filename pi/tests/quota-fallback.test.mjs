@@ -4,7 +4,7 @@ import install from '../.pi/agent/extensions/quota-fallback.ts';
 
 const sol = 'chatgpt/gpt-6-luna';
 const luna = 'openrouter/gpt-6-luna';
-function harness() {
+function harness({ hasUI = true } = {}) {
   const handlers = new Map();
   const models = new Map();
   const entries = [];
@@ -12,7 +12,7 @@ function harness() {
     appendEntry: (customType, data) => entries.push({ type: 'custom', customType, data }) });
   const physical = (provider, id) => ({ provider, id });
   const notices = [];
-  const ctx = { model: models.get(`quota/${sol}`), modelRegistry: { find: physical }, hasUI: true, ui: { notify: (text, level) => notices.push({ text, level }) },
+  const ctx = { model: models.get(`quota/${sol}`), modelRegistry: { find: physical }, hasUI, ui: { notify: (text, level) => notices.push({ text, level }) },
     sessionManager: { getEntries: () => entries, getSessionId: () => 'test' } };
   const error = (errorMessage) => ({ provider: 'litellm', id: sol, model: sol, role: 'assistant', stopReason: 'error', errorMessage });
   return { ctx, error, handlers, models, notices, route: (request = {}) => ctx.model.route({ reason: 'user', thinkingLevel: 'low', ...request }, ctx),
@@ -53,4 +53,19 @@ test('does not switch after tool use or for unrelated errors', () => {
   assert.equal(h.settle(message), undefined);
   assert.equal(h.route({ reason: 'retry', failed: { model: message, message } }).model.id, sol);
   assert.equal(h.notices.length, 0);
+});
+
+test('a headless session warns on stderr, once, and again after a resume', (t) => {
+  const written = [];
+  t.mock.method(process.stderr, 'write', (text) => { written.push(text); return true; });
+  const h = harness({ hasUI: false });
+  h.settle(h.error('429 insufficient_quota'));
+  h.route();
+  h.route();
+  assert.equal(h.notices.length, 0);
+  assert.equal(written.length, 1);
+  assert.match(written[0], /paid litellm\/openrouter\/gpt-6-luna/);
+  h.handlers.get('session_start')({}, h.ctx);
+  assert.equal(h.route().model.id, luna);
+  assert.equal(written.length, 2);
 });

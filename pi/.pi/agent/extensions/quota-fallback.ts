@@ -16,9 +16,16 @@ export default function (pi: ExtensionAPI) {
     !ctx.sessionManager.getEntries().some((entry) =>
       entry.type === "message" && entry.message.role === "toolResult");
   const data = (ctx: ExtensionContext) => ({ sessionId: ctx.sessionManager.getSessionId() });
-  // The fallback is billed outside the ChatGPT subscription, so say so whenever it starts.
+  // The fallback is billed outside the ChatGPT subscription, so say so once per session,
+  // including a resumed one, and on stderr when no UI will show it.
+  let announced = false;
+  pi.on("session_start", () => { announced = false; });
   const announce = (ctx: ExtensionContext) => {
-    if (ctx.hasUI) ctx.ui.notify(`ChatGPT quota exhausted; now using paid ${provider}/${fallback} for this session`, "warning");
+    if (announced) return;
+    announced = true;
+    const text = `ChatGPT quota exhausted; this session uses paid ${provider}/${fallback}`;
+    if (ctx.hasUI) ctx.ui.notify(text, "warning");
+    else process.stderr.write(`quota-fallback: ${text}\n`);
   };
   const switched = (ctx: ExtensionContext) => ctx.sessionManager.getEntries().some((entry) =>
     entry.type === "custom" && entry.customType === marker &&
@@ -31,7 +38,11 @@ export default function (pi: ExtensionAPI) {
       input: ["text"], thinkingLevels: luna ? ["medium"] : ["low", "medium"],
       route(request, ctx) {
         const { failed, reason, thinkingLevel } = request;
-        let id = switched(ctx) ? fallback : primary;
+        let id = primary;
+        if (switched(ctx)) {
+          announce(ctx);
+          id = fallback;
+        }
         if (reason === "retry" && failed) {
           if (failed.model.provider !== provider ||
               (failed.model.id !== primary && failed.model.id !== fallback)) {
