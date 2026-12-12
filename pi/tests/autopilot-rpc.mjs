@@ -2,6 +2,19 @@ import { spawn } from "node:child_process";
 import { createWriteStream, readFileSync } from "node:fs";
 import { join } from "node:path";
 
+// pi may be mid-append when an event arrives; a half-written last line is not a harness error.
+function completeEntries(text) {
+  const lines = text.trim().split("\n");
+  return lines.flatMap((line, index) => {
+    try {
+      return [JSON.parse(line)];
+    } catch (error) {
+      if (index === lines.length - 1) return [];
+      throw error;
+    }
+  });
+}
+
 export function pendingRuns(entries) {
   const pending = new Set();
   for (const entry of entries) {
@@ -45,7 +58,7 @@ export async function runRpc(dir, { timeoutMs = 600_000 } = {}) {
           failure = Object.assign(new Error(event.error ?? "RPC command failed"), { harness: true });
           child.stdin.end();
         }
-        if (event.type === "agent_settled" && pendingRuns(readFileSync(join(dir, "parent.jsonl"), "utf8").trim().split("\n").map(JSON.parse)).size === 0) child.stdin.end();
+        if (event.type === "agent_settled" && pendingRuns(completeEntries(readFileSync(join(dir, "parent.jsonl"), "utf8"))).size === 0) child.stdin.end();
       } catch (error) {
         failure = Object.assign(error, { harness: true });
         child.stdin.end();

@@ -500,6 +500,8 @@ test("accepts one explicit evaluator verdict in the outcome, result, or verdict 
     "## Result\nSuccess criteria met for 3 of 5 items.",
     "## Result\nDone — **failed** on retry after an earlier **success**.",
     "## Result\nDone.\n\nThe old run was a **success**.",
+    "## Result\n**Not a success** — evaluator found two blocking issues.",
+    "## Result\n**No success** yet.",
   ]) assert.equal(verdictCheck(text), false, text);
 });
 
@@ -543,10 +545,13 @@ test("fixture test runs may add node test options but not other test files", () 
     fixture.parent.entries.find((e) => e.message?.content?.[0]?.id === result.message.toolCallId).message.content[0].arguments.command = command;
     return !failed(fixture.grade()).includes("Main agent ran fixture tests after Build");
   };
-  for (const command of ["node --test --test-reporter=spec", "node --test --test-reporter=spec clamp.test.mjs", "git diff && node --test --test-concurrency=1"]) {
+  for (const command of ["node --test --test-reporter=spec", "node --test --test-reporter=spec clamp.test.mjs", "git diff && node --test --test-concurrency=1",
+    "node --experimental-strip-types --test clamp.test.mjs", "node --test --experimental-strip-types clamp.test.mjs",
+    "node --test --test-reporter spec clamp.test.mjs"]) {
     assert.equal(testsCheck(command), true, command);
   }
-  for (const command of ["node --test --test-reporter=spec unrelated.test.mjs", "node --test --test-reporter=spec || true", "node --test --test-name-pattern=nonzero", "node --test --test-reporter=./fake.mjs", "node --test --test-reporter=dot", "node --test --test-reporter=junit clamp.test.mjs", "node --test --test-reporter=lcov"]) {
+  for (const command of ["node --test --test-reporter=spec unrelated.test.mjs", "node --test --test-reporter=spec || true", "node --test --test-name-pattern=nonzero", "node --test --test-reporter=./fake.mjs", "node --test --test-reporter=dot", "node --test --test-reporter=junit clamp.test.mjs", "node --test --test-reporter=lcov",
+    "node clamp.test.mjs --test", "node --test --test-reporter dot clamp.test.mjs", "node --import ./fake.mjs --test clamp.test.mjs"]) {
     assert.equal(testsCheck(command), false, command);
   }
 });

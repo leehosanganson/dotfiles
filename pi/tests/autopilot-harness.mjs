@@ -116,11 +116,19 @@ function shellWords(command) {
 // A node --test run of the case's fixture file, with only output and scheduling options.
 function fixtureTest(command, testFile) {
   return command.split(/\s*(?:&&|;|\n|(?<!\|)\|(?!\|))\s*/).some((segment) => {
-    const [node, flag, ...args] = shellWords(segment.trim().replace(/^[({]\s*/, "")).args;
+    const [node, ...words] = shellWords(segment.trim().replace(/^[({]\s*/, "")).args;
+    // "--test-reporter spec" is the same option as "--test-reporter=spec".
+    const args = [];
+    for (let i = 0; i < words.length; i++) {
+      args.push(/^--test-(?:reporter|concurrency|timeout)$/.test(words[i]) && words[i + 1] !== undefined ? `${words[i]}=${words[++i]}` : words[i]);
+    }
     const files = args.filter((arg) => !arg.startsWith("--"));
-    // Output and scheduling options are fine; filters that skip tests are not.
-    return node === "node" && flag === "--test" && files.length <= 1 && (!files[0] || files[0] === testFile) &&
-      args.filter((arg) => arg.startsWith("--")).every((arg) => /^--test-(?:reporter=(?:spec|tap)|(?:concurrency|timeout)=\d+)$/.test(arg));
+    const firstFile = files.length ? args.indexOf(files[0]) : args.length;
+    // Output, scheduling, and TypeScript or coverage options are fine; filters that skip tests are not.
+    return node === "node" && args.indexOf("--test") >= 0 && args.indexOf("--test") < firstFile && files.length <= 1 &&
+      (!files[0] || files[0] === testFile) && args.filter((arg) => arg.startsWith("--")).every((arg) => arg === "--test" ||
+        /^--(?:experimental-(?:strip-types|transform-types|test-coverage)|no-warnings)$/.test(arg) ||
+        /^--test-(?:reporter=(?:spec|tap)|(?:concurrency|timeout)=\d+)$/.test(arg));
   });
 }
 
@@ -203,7 +211,9 @@ function verdict(final, { fenced = false } = {}) {
       ...(fenced ? [new RegExp(`\\bOutcome\\*{0,2}\\s*:\\s*\\*{0,2}\\s*${word}`, "gi")] : []),
     ].flatMap((pattern) => [...prose.matchAll(pattern)].map((match) => match[1])),
     ...resultLines.flatMap((line) => [...line.matchAll(/\*\*([^*]+)\*\*/g)])
-      .flatMap(([, bold]) => [...bold.matchAll(new RegExp(`\\b${word}`, "gi"))].map((match) => match[1])),
+      // "**Not a success**" negates the word it wraps.
+      .flatMap(([, bold]) => [...bold.matchAll(new RegExp(`(?<!\\b(?:not|no|never)\\s+(?:an?\\s+)?)\\b${word}`, "gi"))]
+        .map((match) => match[1])),
   ].map((verdict) => verdict.toLowerCase()));
   return found.size === 1 ? [...found][0] : undefined;
 }
@@ -630,11 +640,11 @@ export function saveGradeOrIncomplete(dir) {
 }
 
 // Runs are comparable only with the same case, pi and pi-subagents versions, and agent config.
-function groupLabel({ name, caseVersion, grader, setup, forced }) {
+function groupLabel({ name, caseVersion, grader, setup, forced, dir }) {
   if (!caseVersion && !setup) return name;
   // Older runs have only the commit; newer ones group by the agent directories' committed tree.
   const config = setup?.config ? `${setup.config.tree ? `tree ${setup.config.tree.slice(0, 7)}` : setup.config.commit.slice(0, 7)}` +
-    `${setup.config.dirty ? `+${setup.config.dirty.slice(0, 6)}` : ""}` : "?";
+    `${setup.config.dirty ? `+${setup.config.dirty.slice(0, 6)}` : ""}` : `? (${basename(dir ?? "")}, not comparable)`;
   // A forced skill load tests follow-through, not discovery, so it is a different experiment.
   return `${name} (case ${caseVersion?.slice(0, 7) ?? "?"}, pi ${setup?.pi ?? "?"}, subagents ${setup?.subagents ?? "?"}, config ${config}${grader ? `, grader ${grader.slice(0, 7)}` : ""}${forced ? ", forced skill" : ""})`;
 }

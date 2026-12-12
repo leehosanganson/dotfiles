@@ -41,7 +41,9 @@ const packageDir = process.env.PI_SUBAGENTS_PACKAGE_DIR ?? join(homedir(), ".pi/
 const packageMissing = !existsSync(join(packageDir, "package.json")) &&
   `pinned pi-subagents is not installed at ${packageDir} (start pi once or set PI_SUBAGENTS_PACKAGE_DIR)`;
 
-test("pinned subagent loader discovers the role and applies its runtime overrides", { skip: packageMissing }, async () => {
+// A skip reads like a pass, so a missing package fails unless PI_SKIP_SMOKE=1 explicitly allows skipping.
+test("pinned subagent loader discovers the role and applies its runtime overrides", { skip: process.env.PI_SKIP_SMOKE === "1" && packageMissing }, async () => {
+  assert.ok(!packageMissing, packageMissing);
   const metadata = JSON.parse(readFileSync(join(packageDir, "package.json"), "utf8"));
   assert.ok(settings.packages.includes(`npm:pi-subagents@${metadata.version}`), "test the pinned subagent package");
   const bundle = join(packageDir, "bundle");
