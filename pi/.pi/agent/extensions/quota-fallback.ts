@@ -4,10 +4,16 @@ const provider = "litellm";
 const fallback = "openrouter/gpt-6-luna";
 const marker = "quota-fallback-openrouter";
 const primaries = ["chatgpt/gpt-6-luna"];
+const usageType = "quota-fallback-usage";
 const limit = /\b(?:insufficient_quota|quota (?:exceeded|exhausted)|out of quota|usage[ _-]limit(?: has been)?[ _-]reached)\b/i;
 
 export default function (pi: ExtensionAPI) {
   if (typeof pi.registerVirtualModel !== "function") return;
+  // A paid request costs at most about $0.04 at OpenRouter's Luna list price (a 272k-token prompt and a long answer),
+  // so the default bounds a session at about $9, and cached, shorter turns cost far less.
+  // PI_QUOTA_FALLBACK_MAX_REQUESTS changes the cap; 0 turns the fallback off.
+  const configured = process.env.PI_QUOTA_FALLBACK_MAX_REQUESTS?.trim();
+  const maxPaid = configured && /^\d+$/.test(configured) ? Number(configured) : 200;
   let usedTool = false;
   pi.on("session_start", () => { usedTool = false; });
   pi.on("tool_execution_start", () => { usedTool = true; });
@@ -27,6 +33,25 @@ export default function (pi: ExtensionAPI) {
     if (ctx.hasUI) ctx.ui.notify(text, "warning");
     else process.stderr.write(`quota-fallback: ${text}\n`);
   };
+  // Every paid response, including failed ones, is recorded with its usage, so the spend is visible in the session
+  // and the cap survives a resume.
+  const paidRequests = (ctx: ExtensionContext) => ctx.sessionManager.getEntries().filter((entry) =>
+    entry.type === "custom" && entry.customType === usageType &&
+    (entry.data as { sessionId?: string } | undefined)?.sessionId === ctx.sessionManager.getSessionId()).length;
+  pi.on("message_end", (event, ctx) => {
+    const message = event.message as { role?: string; provider?: string; model?: string; usage?: unknown };
+    if (message.role !== "assistant" || message.provider !== provider || message.model !== fallback || !switched(ctx)) return;
+    pi.appendEntry(usageType, { ...data(ctx), model: `${provider}/${fallback}`, usage: message.usage });
+  });
+  const paid = (ctx: ExtensionContext) => {
+    const used = paidRequests(ctx);
+    if (used < maxPaid) return fallback;
+    const text = `paid ${provider}/${fallback} stopped: this session used ${used} of its ${maxPaid} paid requests ` +
+      "(PI_QUOTA_FALLBACK_MAX_REQUESTS); wait for the ChatGPT quota to reset and start a new session";
+    if (ctx.hasUI) ctx.ui.notify(text, "error");
+    else process.stderr.write(`quota-fallback: ${text}\n`);
+    throw new Error(`Quota fallback ${text}`);
+  };
   const switched = (ctx: ExtensionContext) => ctx.sessionManager.getEntries().some((entry) =>
     entry.type === "custom" && entry.customType === marker &&
     (entry.data as { sessionId?: string } | undefined)?.sessionId === ctx.sessionManager.getSessionId());
@@ -41,7 +66,7 @@ export default function (pi: ExtensionAPI) {
         let id = primary;
         if (switched(ctx)) {
           announce(ctx);
-          id = fallback;
+          id = paid(ctx);
         }
         if (reason === "retry" && failed) {
           if (failed.model.provider !== provider ||
@@ -51,10 +76,10 @@ export default function (pi: ExtensionAPI) {
           id = failed.model.id;
           if (id === primary &&
               failed.message.stopReason === "error" && limit.test(failed.message.errorMessage ?? "") &&
-              canSwitch(ctx) && ctx.modelRegistry.find(provider, fallback)) {
+              maxPaid > 0 && canSwitch(ctx) && ctx.modelRegistry.find(provider, fallback)) {
             pi.appendEntry(marker, data(ctx));
             announce(ctx);
-            id = fallback;
+            id = paid(ctx);
           }
         }
         const model = ctx.modelRegistry.find(provider, id);
@@ -69,7 +94,8 @@ export default function (pi: ExtensionAPI) {
   pi.on("agent_before_settle", (event, ctx) => {
     if (event.outcome !== "error" || ctx.model?.provider !== provider ||
         !primaries.some((id) => ctx.model?.id === `quota/${id}`) || switched(ctx) ||
-        !canSwitch(ctx) || event.context.pendingMessages.length || !ctx.modelRegistry.find(provider, fallback)) return;
+        !canSwitch(ctx) || event.context.pendingMessages.length || !ctx.modelRegistry.find(provider, fallback) ||
+        maxPaid === 0) return;
     const entry = event.context.contextEntries.findLast((entry) => entry.messages.length)?.sourceEntry;
     if (entry?.type !== "message") return;
     const message = entry.message;

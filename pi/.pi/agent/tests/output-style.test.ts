@@ -19,7 +19,7 @@ async function withAgentDir(run: (agentDir: string) => Promise<void>): Promise<v
   }
 }
 
-function startExtension(settings: Record<string, unknown>) {
+function startExtension(settings: Record<string, unknown>, { hasUI = true } = {}) {
   let beforeAgentStart:
     | ((event: { systemPromptOptions: { sections: Record<string, string> } }, ctx: unknown) => Promise<void>)
     | undefined;
@@ -38,7 +38,7 @@ function startExtension(settings: Record<string, unknown>) {
       };
       await beforeAgentStart?.(
         { systemPromptOptions },
-        { ui: { notify: (message: string) => notifications.push(message) } },
+        { hasUI, ui: { notify: (message: string) => notifications.push(message) } },
       );
       return systemPromptOptions;
     },
@@ -112,5 +112,20 @@ test("a symlink cannot load a style from outside the canonical directory", async
     const extension = startExtension({ outputStyle: "escape.md" });
     assert.deepEqual((await extension.start()).sections, { base: "Keep the base prompt." });
     assert.ok(extension.notifications.length <= 1, "diagnostics are throttled across failures");
+  });
+});
+
+test("without a UI the style failure is reported on stderr", async (t) => {
+  const written: string[] = [];
+  t.mock.method(process.stderr, "write", (text: string) => {
+    written.push(text);
+    return true;
+  });
+  await withAgentDir(async () => {
+    const extension = startExtension({ outputStyle: "missing.md" }, { hasUI: false });
+    assert.deepEqual((await extension.start()).sections, { base: "Keep the base prompt." });
+    assert.equal(extension.notifications.length, 0);
+    assert.equal(written.length, 1);
+    assert.match(written[0], /^output-style: Could not load configured output style/);
   });
 });

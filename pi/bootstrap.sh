@@ -58,9 +58,13 @@ agent_dir="$pi_home/agent"
 check_pins() { node "$checkout/pi/tests/package-pins.mjs" "$agent_dir/settings.json" "$agent_dir"; }
 if ! problems="$(check_pins)"; then
   echo "packages: not at their pins: ${problems//$'\n'/; }"
-  echo "packages: running $pi_bin update --extensions (needs network)"
-  "$pi_bin" update --extensions </dev/null || fail "$pi_bin update --extensions failed; without network, copy ~/.pi/agent/npm and ~/.pi/agent/git from a machine that has them"
-  problems="$(check_pins)" || fail "packages still not at their pins after update: ${problems//$'\n'/; }"
+  offline="without network, copy ~/.pi/agent/npm and ~/.pi/agent/git from a machine that has them"
+  # update moves git packages to their pinned commit but skips pinned npm packages; pi installs missing or
+  # off-version pinned packages when it starts, so a start that only lists models finishes the install.
+  echo "packages: running $pi_bin update --extensions, then $pi_bin --list-models to install (needs network)"
+  "$pi_bin" update --extensions </dev/null || fail "$pi_bin update --extensions failed; $offline"
+  "$pi_bin" --list-models </dev/null >/dev/null || fail "$pi_bin --list-models failed while installing packages; $offline"
+  problems="$(check_pins)" || fail "packages still not at their pins after install: ${problems//$'\n'/; }"
 fi
 echo "packages: $problems"
 

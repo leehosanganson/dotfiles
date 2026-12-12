@@ -37,7 +37,9 @@ function reportFailure(ctx: ExtensionContext, lastDiagnostic: { at: number }): v
   if (now - lastDiagnostic.at < DIAGNOSTIC_INTERVAL_MS) return;
   lastDiagnostic.at = now;
   try {
-    ctx.ui.notify("Could not load configured output style; continuing with the existing prompt.", "warning");
+    const text = "Could not load configured output style; continuing with the existing prompt.";
+    if (ctx.hasUI) ctx.ui.notify(text, "warning");
+    else process.stderr.write(`output-style: ${text}\n`);
   } catch {
     // A diagnostic must never interfere with the agent prompt.
   }

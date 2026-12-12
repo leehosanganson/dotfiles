@@ -81,3 +81,42 @@ test('a headless session warns on stderr, once, and again after a resume', (t) =
   assert.equal(h.route().model.id, luna);
   assert.equal(written.length, 2);
 });
+
+function withCap(t, value) {
+  const before = process.env.PI_QUOTA_FALLBACK_MAX_REQUESTS;
+  process.env.PI_QUOTA_FALLBACK_MAX_REQUESTS = value;
+  t.after(() => { if (before === undefined) delete process.env.PI_QUOTA_FALLBACK_MAX_REQUESTS; else process.env.PI_QUOTA_FALLBACK_MAX_REQUESTS = before; });
+}
+const answer = (model, usage = { input: 10, output: 2 }) => ({ role: 'assistant', provider: 'litellm', model, usage, stopReason: 'stop' });
+
+test('each paid response is recorded with its usage; ChatGPT responses are not', () => {
+  const h = harness();
+  h.handlers.get('message_end')({ message: answer(sol) }, h.ctx);
+  h.settle(h.error('429 insufficient_quota'));
+  h.route();
+  h.handlers.get('message_end')({ message: answer(luna, { input: 7, output: 3 }) }, h.ctx);
+  const usage = h.ctx.sessionManager.getEntries().filter((entry) => entry.customType === 'quota-fallback-usage');
+  assert.deepEqual(usage.map((entry) => entry.data), [{ sessionId: 'test', model: `litellm/${luna}`, usage: { input: 7, output: 3 } }]);
+});
+
+test('the paid fallback stops at its per-session request cap with a notice', (t) => {
+  withCap(t, '2');
+  const h = harness();
+  h.settle(h.error('429 insufficient_quota'));
+  for (let i = 0; i < 2; i++) {
+    assert.equal(h.route().model.id, luna);
+    h.handlers.get('message_end')({ message: answer(luna) }, h.ctx);
+  }
+  assert.throws(() => h.route(), /used 2 of its 2 paid requests/);
+  assert.equal(h.notices.at(-1).level, 'error');
+  assert.match(h.notices.at(-1).text, /PI_QUOTA_FALLBACK_MAX_REQUESTS/);
+});
+
+test('a cap of 0 never starts paid spend', (t) => {
+  withCap(t, '0');
+  const h = harness();
+  assert.equal(h.settle(h.error('429 insufficient_quota')), undefined);
+  const message = h.error('429 usage_limit_reached: The usage limit has been reached');
+  assert.equal(h.route({ reason: 'retry', failed: { model: message, message } }).model.id, sol);
+  assert.equal(h.notices.length, 0);
+});

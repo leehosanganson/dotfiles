@@ -803,14 +803,38 @@ test("summary groups by case and setup, lists runs, shows cache hits, and bounds
     result("/runs/b", "infra"),
     result("/runs/c", "fail", { setup: { ...setup, config: { commit: "1234567abcdef", dirty: "ffffff000000" } } }),
   ], { astra: { input: 1e-6, cacheRead: 2e-7, output: 2e-6 } }).join("\n");
-  assert.match(lines, /^bug \(case c0ffee0, pi 1\.6\.1, config abcdef1\): 1\/1 runs passed every check \(95% CI 21-100%\); 1 infra run excluded$/m);
-  assert.match(lines, /^bug \(case c0ffee0, pi 1\.6\.1, config 1234567\+ffffff\): 0\/1 runs passed every check \(95% CI 0-79%\)$/m);
+  assert.match(lines, /^bug \(case c0ffee0, pi 1\.6\.1, subagents \?, config abcdef1\): 1\/1 runs passed every check \(95% CI 21-100%\); 1 infra run excluded$/m);
+  assert.match(lines, /^bug \(case c0ffee0, pi 1\.6\.1, subagents \?, config 1234567\+ffffff\): 0\/1 runs passed every check \(95% CI 0-79%\)$/m);
   assert.match(lines, /mean astra: 2 calls, 25 new input, 75 cached input \(75% cache hit\), 10 output, est \$0\.000060 per run/);
   assert.match(lines, /^ {2}pass {2}\/runs\/a$/m);
   assert.match(lines, /^ {2}infra {1}\/runs\/b$/m);
   const regraded = formatSummary([result("/runs/a", "pass", { grader: "0123456789ab" }), result("/runs/d", "pass", { grader: "ba9876543210" })]).join("\n");
-  assert.match(regraded, /^bug \(case c0ffee0, pi 1\.6\.1, config abcdef1, grader 0123456\): 1\/1 /m);
-  assert.match(regraded, /^bug \(case c0ffee0, pi 1\.6\.1, config abcdef1, grader ba98765\): 1\/1 /m);
+  assert.match(regraded, /^bug \(case c0ffee0, pi 1\.6\.1, subagents \?, config abcdef1, grader 0123456\): 1\/1 /m);
+  assert.match(regraded, /^bug \(case c0ffee0, pi 1\.6\.1, subagents \?, config abcdef1, grader ba98765\): 1\/1 /m);
+});
+
+test("runs on different pi-subagents versions are separate groups", () => {
+  const run = (subagents) => ({ dir: `/runs/${subagents}`, name: "bug", caseVersion: "c0ffee000000", status: "pass", notes: [], usage: {},
+    setup: { pi: "1.6.1", subagents, config: { commit: "abcdef1234567", dirty: false } }, checks: [{ name: "c", ok: true, kind: "outcome" }] });
+  const lines = formatSummary([run("0.90.0"), run("0.91.0")]).join("\n");
+  assert.match(lines, /^bug \(case c0ffee0, pi 1\.6\.1, subagents 0\.90\.0, config abcdef1\): 1\/1 /m);
+  assert.match(lines, /^bug \(case c0ffee0, pi 1\.6\.1, subagents 0\.91\.0, config abcdef1\): 1\/1 /m);
+});
+
+test("read-only shell commands that mention write commands are not mutations; real writes still are", () => {
+  const plan = (command) => {
+    const parent = trace();
+    parent.message({ role: "user", content: "Plan" });
+    parent.read("/skills/autopilot/SKILL.md");
+    parent.read("/skills/stage-plan/SKILL.md");
+    parent.tool("bash", { command });
+    return failed(gradeTrace(parent.entries, cases["plan-only"], () => {})).includes("Plan made no mutation attempts");
+  };
+  for (const command of ["grep -n install package.json", "rg -n patch stats.mjs", "awk '$1 > 5' stats.mjs", 'grep -n "> x" stats.mjs',
+    "git log --oneline | head -3", "cat stats.mjs 2>/dev/null"]) assert.equal(plan(command), false, command);
+  for (const command of ["rm stats.mjs", "cd src && rm stats.mjs", "find . -name '*.mjs' -exec rm {} +", "echo x > stats.mjs",
+    'echo "a > b" > stats.mjs', "ls | xargs touch", "npm install left-pad", "cat a | tee stats.mjs", "sed -i s/a/b/ stats.mjs"])
+    assert.equal(plan(command), true, command);
 });
 
 test("summary CLI skips run directories that never produced a session or a saved grade", (t) => {
@@ -826,6 +850,11 @@ test("summary CLI skips run directories that never produced a session or a saved
     { encoding: "utf8", timeout: 15_000 });
   assert.equal(running.status, 0, running.stderr);
   assert.match(running.stdout, /^SKIP .*: no grade\.json \(still running or interrupted/m);
+  // The same folder named twice counts once, and skipped folders are counted.
+  const twice = spawnSync(process.execPath, [new URL("./autopilot-harness.mjs", import.meta.url).pathname, "summary", dir, `${dir}/`],
+    { encoding: "utf8", timeout: 15_000 });
+  assert.equal(twice.stdout.match(/^SKIP /gm).length, 1, twice.stdout);
+  assert.match(twice.stdout, /^1 skipped folder is in no pass rate below$/m);
   assert.doesNotMatch(running.stdout, /^plan-only /m);
 });
 
@@ -1029,8 +1058,8 @@ test("forced-skill runs are grouped apart from ordinary runs", () => {
   const run = (dir, forced) => ({ name: "bug", caseVersion: "c0ffee000000", setup, forced, dir, status: "pass", notes: [],
     checks: [{ name: "c", ok: true }], usage: {} });
   const lines = formatSummary([run("/runs/a", false), run("/runs/b", true)]).join("\n");
-  assert.match(lines, /^bug \(case c0ffee0, pi 1\.6\.1, config abcdef1\): 1\/1 /m);
-  assert.match(lines, /^bug \(case c0ffee0, pi 1\.6\.1, config abcdef1, forced skill\): 1\/1 /m);
+  assert.match(lines, /^bug \(case c0ffee0, pi 1\.6\.1, subagents \?, config abcdef1\): 1\/1 /m);
+  assert.match(lines, /^bug \(case c0ffee0, pi 1\.6\.1, subagents \?, config abcdef1, forced skill\): 1\/1 /m);
 });
 
 function fakePi(t, script) {

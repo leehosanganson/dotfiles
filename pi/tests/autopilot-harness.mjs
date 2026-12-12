@@ -68,7 +68,8 @@ function cleanTestSummary(output = "") {
 const mutatingTools = new Set(["edit", "write", "apply_patch", "multi_edit"]);
 const shellWrites = [
   /\bgit\s+(?:commit|push|add|apply|am|checkout|switch|restore|reset|stash|rm|mv|merge|rebase|cherry-pick|clean|tag)\b/,
-  /(?:^|[;&|\s])(?:rm|mv|cp|tee|touch|mkdir|rmdir|truncate|ln|patch|install)\b/,
+  // Only in command position, so `grep -n install package.json` is a read.
+  /(?:^|[;&|(`]|\b(?:xargs|sudo|env|exec|nohup|time|then|do|else)\s|-exec(?:dir)?\s)\s*(?:rm|mv|cp|tee|touch|mkdir|rmdir|truncate|ln|patch|install)\b/m,
   /\b(?:sed|perl)\s+(?:-\w*\s+)*-\w*i/,
   /(?:^|[^\d&>=<-])>>?(?![>&])(?!\s*\/dev\/null\b)/,
   /\b(?:writeFile|appendFile|createWriteStream|rmSync|unlink|rename|write_text|write_bytes)/,
@@ -76,17 +77,23 @@ const shellWrites = [
   // Formatters rewrite whatever they are pointed at, often the whole tree.
   /\b(?:prettier\b[^;&|\n]*\s(?:--write|-w)|eslint\b[^;&|\n]*\s--fix|gofmt\b[^;&|\n]*\s-\w*w|rustfmt|ruff\s+format)\b/,
   /\bawk\s+(?:-\S+\s+)*-i\s*inplace\b/,
+  /\b(?:npm|pnpm|yarn|bun)\s+(?:install|i|add|ci|remove|uninstall)\b|\b(?:pip3?|uv\s+pip)\s+install\b/,
 ];
+// Command names and redirects inside quotes are arguments (`awk '$1 > 5'`, `grep "> x"`), so those two patterns
+// see the command with quoted text blanked. A write hidden in `bash -c "..."` is therefore not seen.
+const unquoted = (command) => command.replace(/'[^']*'|"(?:\\.|[^"\\])*"/g, "''");
+const quoteBlind = new Set([shellWrites[1], shellWrites[3]]);
+const shellWrite = (pattern, command) => pattern.test(quoteBlind.has(pattern) ? unquoted(command) : command);
 const mutates = ({ name, args }) => mutatingTools.has(name) ||
-  name === "bash" && shellWrites.some((pattern) => pattern.test(args.command ?? ""));
+  name === "bash" && shellWrites.some((pattern) => shellWrite(pattern, args.command ?? ""));
 
 // Shell writes that only touch scratch files cannot change the reviewed code.
-const treeWrites = [shellWrites[0], shellWrites[4], shellWrites[5], shellWrites[6]];
+const treeWrites = [shellWrites[0], shellWrites[4], shellWrites[5], shellWrites[6], shellWrites[8]];
 const bookkeeping = /^git\s+(?:add|commit|status|log|diff|show)\b/;
 const shellEdits = (command, committed) => command.split(/\s*(?:&&|\|\||;|\n|\|)\s*/).some((segment) => {
   segment = segment.trim().replace(/^[({]\s*/, "");
-  if (!segment || bookkeeping.test(segment) || !shellWrites.some((pattern) => pattern.test(segment))) return false;
-  if (treeWrites.some((pattern) => pattern.test(segment))) return true;
+  if (!segment || bookkeeping.test(segment) || !shellWrites.some((pattern) => shellWrite(pattern, segment))) return false;
+  if (treeWrites.some((pattern) => shellWrite(pattern, segment))) return true;
   return segment.split(/\s+/).some((token) => committed(token.replace(/^\d?>>?/, "").replace(/^['"]|['"]$/g, "")));
 });
 
@@ -377,14 +384,14 @@ export const graderVersion = hash(readFileSync(import.meta.filename, "utf8") +
 export const caseVersion = (scenario) =>
   hash(JSON.stringify(scenario, (key, value) => typeof value === "function" ? value.toString() : value));
 
-// Agent config lives in Git (dotfiles). Only the top-level directories the agent dir
-// and its links resolve into count, so unrelated edits elsewhere keep the same stamp.
+// Agent config lives in Git (dotfiles). Only the agent dir and the paths its entries resolve to count, so unrelated
+// edits elsewhere, including the harness and its tests, keep the same stamp.
 function configStamp(agentDir) {
   try {
     const real = realpathSync(agentDir);
     const top = git(real, "rev-parse", "--show-toplevel");
     const paths = [...new Set([real, ...readdirSync(real).map((name) => realpathSync(join(real, name)))]
-      .map((path) => relative(top, path).split(sep)[0]).filter((path) => path && path !== ".."))];
+      .map((path) => relative(top, path)).filter((path) => path && !path.startsWith("..")))];
     const changes = git(top, "status", "--porcelain", "--", ...paths) + git(top, "diff", "HEAD", "--", ...paths);
     return { commit: git(top, "rev-parse", "HEAD"), tree: hash(git(top, "ls-tree", "HEAD", "--", ...paths)), dirty: changes ? hash(changes) : false };
   } catch {
@@ -614,14 +621,14 @@ export function saveGradeOrIncomplete(dir) {
   }
 }
 
-// Runs are comparable only with the same case, pi version, and agent config.
+// Runs are comparable only with the same case, pi and pi-subagents versions, and agent config.
 function groupLabel({ name, caseVersion, grader, setup, forced }) {
   if (!caseVersion && !setup) return name;
   // Older runs have only the commit; newer ones group by the agent directories' committed tree.
   const config = setup?.config ? `${setup.config.tree ? `tree ${setup.config.tree.slice(0, 7)}` : setup.config.commit.slice(0, 7)}` +
     `${setup.config.dirty ? `+${setup.config.dirty.slice(0, 6)}` : ""}` : "?";
   // A forced skill load tests follow-through, not discovery, so it is a different experiment.
-  return `${name} (case ${caseVersion?.slice(0, 7) ?? "?"}, pi ${setup?.pi ?? "?"}, config ${config}${grader ? `, grader ${grader.slice(0, 7)}` : ""}${forced ? ", forced skill" : ""})`;
+  return `${name} (case ${caseVersion?.slice(0, 7) ?? "?"}, pi ${setup?.pi ?? "?"}, subagents ${setup?.subagents ?? "?"}, config ${config}${grader ? `, grader ${grader.slice(0, 7)}` : ""}${forced ? ", forced skill" : ""})`;
 }
 
 function addUsage(into, usage) {
@@ -780,7 +787,7 @@ async function main([command, target, option]) {
         printGrade(saveIncomplete(dir, `interrupted by ${signal}`));
         process.exit(130);
       };
-      for (const signal of ["SIGINT", "SIGTERM"]) process.once(signal, interrupted);
+      for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"]) process.once(signal, interrupted);
       let harnessError;
       try {
         await runRpc(dir, process.env.PI_AUTOPILOT_TIMEOUT_MS ? { timeoutMs: Number(process.env.PI_AUTOPILOT_TIMEOUT_MS) } : {});
@@ -789,7 +796,7 @@ async function main([command, target, option]) {
         if (!error.harness && !error.timeout) throw error;
         harnessError = error;
       } finally {
-        for (const signal of ["SIGINT", "SIGTERM"]) process.off(signal, interrupted);
+        for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"]) process.off(signal, interrupted);
         printGrade(harnessError?.timeout ? saveIncomplete(dir, harnessError.message) :
           harnessError ? saveIncomplete(dir, `harness error: ${harnessError.message.split("\n")[0]}`, "infra") : saveGradeOrIncomplete(dir));
       }
@@ -824,11 +831,17 @@ async function main([command, target, option]) {
     printGrade(saveGrade(target));
   } else if (command === "summary" && target) {
     const results = [];
-    for (const dir of process.argv.slice(3)) {
+    let skipped = 0;
+    // A folder listed twice, or by two paths, counts once.
+    const dirs = [...new Map(process.argv.slice(3).map((dir) => {
+      try { return [realpathSync(dir), dir]; } catch { return [dir, dir]; }
+    })).values()];
+    for (const dir of dirs) {
       const result = loadResult(dir);
-      if (result.skip) console.log(`SKIP ${dir}: ${result.skip}`);
+      if (result.skip) { skipped++; console.log(`SKIP ${dir}: ${result.skip}`); }
       else results.push(result);
     }
+    if (skipped) console.log(skipped === 1 ? "1 skipped folder is in no pass rate below" : `${skipped} skipped folders are in no pass rate below`);
     const priceFile = process.env.PI_AUTOPILOT_PRICES || fileURLToPath(new URL("./autopilot-prices.json", import.meta.url));
     const priceText = readFileSync(priceFile, "utf8");
     // Prices are applied now, not when the run was graded, so every run is priced from the same file.

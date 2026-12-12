@@ -1,4 +1,5 @@
 // bootstrap.sh must not report success while pinned packages are missing: it installs them, or it fails.
+// The fake pi acts like pi 1.6.1: update skips pinned npm packages, and only starting pi installs them.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -8,7 +9,7 @@ import { test } from "node:test";
 
 const source = new URL("../", import.meta.url).pathname;
 
-function fixture(t, { installed = false, updateInstalls = false, extraEnv = {} } = {}) {
+function fixture(t, { installed = false, startInstalls = false, extraEnv = {} } = {}) {
   const root = mkdtempSync(join(tmpdir(), "pi-bootstrap-"));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const checkout = join(root, "checkout");
@@ -29,7 +30,8 @@ function fixture(t, { installed = false, updateInstalls = false, extraEnv = {} }
 echo "$*" >> "${log}"
 case "$1" in
   --version) echo 1.6.1 ;;
-  update) ${updateInstalls ? install : "true"} ;;
+  update) echo "Packages are already up to date" ;;
+  --list-models) ${startInstalls ? install : "true"} ;;
 esac
 `);
   chmodSync(pi, 0o755);
@@ -48,9 +50,9 @@ test("bootstrap leaves installed pinned packages alone", (t) => {
 });
 
 test("bootstrap installs missing pinned packages", (t) => {
-  const { result, calls } = fixture(t, { updateInstalls: true });
+  const { result, calls } = fixture(t, { startInstalls: true });
   assert.equal(result.status, 0, result.stdout + result.stderr);
-  assert.match(calls, /^update --extensions$/m);
+  assert.match(calls, /^update --extensions\n--list-models$/m);
   assert.match(result.stdout, /^packages: 1 pinned package installed$/m);
 });
 
@@ -63,5 +65,5 @@ test("bootstrap refuses a different PI_CODING_AGENT_DIR with a clear message", (
 test("bootstrap fails when pinned packages are still missing", (t) => {
   const { result } = fixture(t);
   assert.notEqual(result.status, 0, result.stdout);
-  assert.match(result.stderr, /packages still not at their pins after update: fake-pkg \(not installed\)/);
+  assert.match(result.stderr, /packages still not at their pins after install: fake-pkg \(not installed\)/);
 });
