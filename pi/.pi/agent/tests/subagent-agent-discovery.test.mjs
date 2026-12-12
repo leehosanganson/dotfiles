@@ -18,9 +18,9 @@ const sharedAgentDirectory = resolve(
   "../../../ai/.config/ai/agents",
 );
 const explorerGuardExtension =
-  "~/dotfiles/pi/system-one/src/evaluator-file-guard.ts";
+  "~/.pi/agent/system-one/src/evaluator-file-guard.ts";
 const evaluatorGuardExtension =
-  "~/dotfiles/pi/system-one/src/evaluator-access.ts";
+  "~/.pi/agent/system-one/src/evaluator-access.ts";
 
 test("Pi user agent discovery includes worker, explorer, and evaluator", () => {
   const settings = JSON.parse(

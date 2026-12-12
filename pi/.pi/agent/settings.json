@@ -18,13 +18,13 @@
   ],
   "defaultTools": ["+codemode", "+system_one"],
   "packages": [
-    "npm:pi-lsp",
-    "npm:pi-powerline-footer",
-    "npm:@juicesharp/rpiv-ask-user-question",
-    "npm:pi-web-access",
+    "npm:pi-lsp@0.1.9",
+    "npm:pi-powerline-footer@0.22.0",
+    "npm:@juicesharp/rpiv-ask-user-question@2.16.0",
+    "npm:pi-web-access@0.48.0",
     "npm:pi-subagents@0.90.0",
     "git:github.com/leehosanganson/pi-observability-plugin@5ae75774ddf65a9d83e1e9e9f0cb19a0d01233b4",
-    "../../dotfiles/pi/system-one"
+    "./system-one"
   ],
   "outputStyle": "eli5.md",
   "powerline": {
@@ -117,7 +117,7 @@
         "thinking": "medium",
         "tools": ["read", "ls"],
         "subagentOnlyExtensions": [
-          "~/dotfiles/pi/system-one/src/evaluator-file-guard.ts"
+          "~/.pi/agent/system-one/src/evaluator-file-guard.ts"
         ]
       },
       "worker": {
@@ -131,7 +131,7 @@
         "model": "inherit",
         "tools": ["read", "ls"],
         "subagentOnlyExtensions": [
-          "~/dotfiles/pi/system-one/src/evaluator-access.ts"
+          "~/.pi/agent/system-one/src/evaluator-access.ts"
         ]
       },
       "visual-reviewer": {
@@ -143,7 +143,7 @@
         "inheritSkills": false,
         "acceptanceRole": "read-only",
         "subagentOnlyExtensions": [
-          "~/dotfiles/pi/system-one/src/evaluator-access.ts"
+          "~/.pi/agent/system-one/src/evaluator-access.ts"
         ]
       },
       "coder": {
@@ -158,8 +158,8 @@
     }
   },
   "extensionChangelogVersions": {
-    "{\"source\":\"npm:pi-powerline-footer\",\"scope\":\"user\"}": "0.22.0",
-    "{\"source\":\"npm:pi-web-access\",\"scope\":\"user\"}": "0.48.0",
+    "{\"source\":\"npm:pi-powerline-footer@0.22.0\",\"scope\":\"user\"}": "0.22.0",
+    "{\"source\":\"npm:pi-web-access@0.48.0\",\"scope\":\"user\"}": "0.48.0",
     "{\"source\":\"npm:pi-subagents@0.90.0\",\"scope\":\"user\"}": "0.90.0"
   }
 }

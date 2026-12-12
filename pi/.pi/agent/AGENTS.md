@@ -1,1 +1,1 @@
-/home/ansonlee/dotfiles/ai/.config/ai/AGENTS.md
+../../../ai/.config/ai/AGENTS.md
