@@ -4,7 +4,7 @@ import { mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "nod
 import { join } from "node:path";
 import { test } from "node:test";
 import { cases } from "./autopilot-cases.mjs";
-import { gradeRepo, gradeTrace, loadChildTrace, prepare, readTrace, summarizeUsage } from "./autopilot-harness.mjs";
+import { gradeRepo, gradeRun, gradeTrace, loadChildTrace, prepare, readTrace, summarizeRuns, summarizeUsage } from "./autopilot-harness.mjs";
 
 function trace() {
   const entries = [];
@@ -419,4 +419,31 @@ test("fixture test runs may add node test options but not other test files", () 
   for (const command of ["node --test --test-reporter=spec unrelated.test.mjs", "node --test --test-reporter=spec || true", "node --test --test-name-pattern=nonzero", "node --test --test-reporter=./fake.mjs"]) {
     assert.equal(testsCheck(command), false, command);
   }
+});
+
+test("gradeRun returns the case, checks, and usage for a run directory", (t) => {
+  const dir = prepare("plan-only");
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const { prompt } = JSON.parse(readFileSync(join(dir, "run.json"), "utf8"));
+  const parent = trace();
+  parent.message({ role: "user", content: prompt });
+  parent.read("/skills/autopilot/SKILL.md");
+  parent.read("/skills/stage-plan/SKILL.md");
+  parent.message({ role: "assistant", model: "astra", usage: { input: 5, cacheRead: 2, output: 1 }, content: [] });
+  writeFileSync(join(dir, "parent.jsonl"), parent.entries.map((entry, index) => JSON.stringify({
+    ...entry, id: `e${index}`, parentId: index ? `e${index - 1}` : null,
+  })).join("\n"));
+  const result = gradeRun(dir);
+  assert.equal(result.name, "plan-only");
+  assert.deepEqual(failed(result.checks), []);
+  assert.deepEqual(result.usage, { astra: { calls: 1, input: 5, cacheRead: 2, output: 1 } });
+});
+
+test("summarizeRuns counts passes per check and averages usage per case", () => {
+  const run = (name, oks, input) => ({ name, checks: oks.map((ok, i) => ({ name: `check ${i}`, ok })),
+    usage: { astra: { calls: 1, input, cacheRead: 0, output: 0 } } });
+  assert.deepEqual(summarizeRuns([run("bug", [true, false], 100), run("bug", [true, true], 300), run("feature", [false], 10)]), {
+    bug: { runs: 2, perfect: 1, checks: { "check 0": 2, "check 1": 1 }, usage: { astra: { calls: 1, input: 200, cacheRead: 0, output: 0 } } },
+    feature: { runs: 1, perfect: 0, checks: { "check 0": 0 }, usage: { astra: { calls: 1, input: 10, cacheRead: 0, output: 0 } } },
+  });
 });

@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, mkdirSync, readFileSync, realpathSync, writeFileSync, openSync, closeSync } from "node:fs";
+import { existsSync, mkdtempSync, mkdirSync, readFileSync, realpathSync, writeFileSync, openSync, closeSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join, resolve, sep } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -281,6 +281,48 @@ export function loadChildTrace(dir, { runId, sessionLabel, sessionValue, asyncDi
   } catch { /* No readable, valid child trace within an allowed root. */ }
 }
 
+export function gradeRun(target) {
+  const dir = resolve(target);
+  const { name, baseline, prompt } = JSON.parse(readFileSync(join(dir, "run.json"), "utf8"));
+  if (!Object.hasOwn(cases, name)) throw new Error(`Unknown case: ${name}`);
+  const entries = readTrace(join(dir, "parent.jsonl"));
+  const child = (notice) => loadChildTrace(dir, {
+    ...notice, runId: notice.sessionValue?.match(/\/parent\/([a-zA-Z0-9_-]+)\//)?.[1] ?? notice.runId,
+    sessionValue: notice.sessionValue ?? join(dir, "parent", notice.runId, "run-0", "session.jsonl"),
+  });
+  const checks = [...gradeTrace(entries, cases[name], child, prompt), ...gradeRepo(dir, cases[name], baseline)];
+  const { actions, notices } = evidence(entries);
+  const notes = actions.filter(({ name, args, ok }) => name === "subagent" && args.agent && !ok)
+    .map(({ args }) => `${args.agent} launch failed or was blocked`);
+  const runIds = new Set([...notices.map(({ runId }) => runId),
+    ...actions.filter(({ name }) => name === "subagent").map(({ details }) => details?.runId)].filter(Boolean));
+  const children = [...runIds].map((runId) => child(notices.find((notice) => notice.runId === runId) ??
+    { runId, sessionLabel: "Session file" })).filter(Boolean);
+  return { name, checks, notes, usage: summarizeUsage([entries, ...children]) };
+}
+
+function saveGrade(dir) {
+  writeFileSync(join(dir, "grade.json"), JSON.stringify(gradeRun(dir), null, 2));
+}
+
+export function summarizeRuns(results) {
+  const summary = {};
+  for (const { name, checks, usage } of results) {
+    const total = summary[name] ??= { runs: 0, perfect: 0, checks: {}, usage: {} };
+    total.runs++;
+    if (checks.every(({ ok }) => ok)) total.perfect++;
+    for (const { name: check, ok } of checks) total.checks[check] = (total.checks[check] ?? 0) + Number(ok);
+    for (const [model, used] of Object.entries(usage)) {
+      const sum = total.usage[model] ??= { calls: 0, input: 0, cacheRead: 0, output: 0 };
+      for (const key of Object.keys(sum)) sum[key] += used[key] ?? 0;
+    }
+  }
+  for (const total of Object.values(summary)) {
+    for (const sum of Object.values(total.usage)) for (const key of Object.keys(sum)) sum[key] = Math.round(sum[key] / total.runs);
+  }
+  return summary;
+}
+
 async function main([command, target, option]) {
   if (command === "prepare" || command === "run" || command === "run-rpc") {
     if (option && option !== "--force-skill") throw new Error(`Unknown option: ${option}`);
@@ -292,6 +334,7 @@ async function main([command, target, option]) {
     if (command === "run-rpc") {
       const { runRpc } = await import("./autopilot-rpc.mjs");
       await runRpc(dir);
+      saveGrade(dir);
       await main(["grade", dir]);
     }
     if (command === "run") {
@@ -305,33 +348,32 @@ async function main([command, target, option]) {
       }
       if (result.error) throw result.error;
       if (result.status !== 0) throw new Error(`Pi exited with ${result.status ?? result.signal}`);
+      saveGrade(dir);
       main(["grade", dir]);
     }
   } else if (command === "grade" && target && !option) {
-    const dir = resolve(target);
-    const { name, baseline, prompt } = JSON.parse(readFileSync(join(dir, "run.json"), "utf8"));
-    if (!Object.hasOwn(cases, name)) throw new Error(`Unknown case: ${name}`);
-    const entries = readTrace(join(dir, "parent.jsonl"));
-    const child = (notice) => loadChildTrace(dir, {
-      ...notice, runId: notice.sessionValue?.match(/\/parent\/([a-zA-Z0-9_-]+)\//)?.[1] ?? notice.runId,
-      sessionValue: notice.sessionValue ?? join(dir, "parent", notice.runId, "run-0", "session.jsonl"),
-    });
-    const checks = [...gradeTrace(entries, cases[name], child, prompt), ...gradeRepo(dir, cases[name], baseline)];
-    for (const { name, args, ok } of evidence(entries).actions) {
-      if (name === "subagent" && args.agent && !ok) console.log(`NOTE  ${args.agent} launch failed or was blocked`);
-    }
+    const { checks, notes, usage } = gradeRun(target);
+    for (const note of notes) console.log(`NOTE  ${note}`);
     for (const { name, ok } of checks) console.log(`${ok ? "PASS" : "FAIL"}  ${name}`);
-    const { actions, notices } = evidence(entries);
-    const runIds = new Set([...notices.map(({ runId }) => runId),
-      ...actions.filter(({ name }) => name === "subagent").map(({ details }) => details?.runId)].filter(Boolean));
-    const children = [...runIds].map((runId) => child(notices.find((notice) => notice.runId === runId) ??
-      { runId, sessionLabel: "Session file" })).filter(Boolean);
-    for (const [model, used] of Object.entries(summarizeUsage([entries, ...children]))) {
+    for (const [model, used] of Object.entries(usage)) {
       console.log(`USAGE ${model}: ${used.calls} calls, ${used.input} new input, ${used.cacheRead} cached input, ${used.output} output`);
     }
     if (checks.some(({ ok }) => !ok)) process.exitCode = 1;
+  } else if (command === "summary" && target) {
+    // A saved grade is the result at run time; later edits to the folder cannot change it.
+    const results = process.argv.slice(3).map((dir) => {
+      const saved = join(resolve(dir), "grade.json");
+      return existsSync(saved) ? JSON.parse(readFileSync(saved, "utf8")) : gradeRun(dir);
+    });
+    for (const [name, { runs, perfect, checks, usage }] of Object.entries(summarizeRuns(results))) {
+      console.log(`${name}: ${perfect}/${runs} runs passed every check`);
+      for (const [check, passed] of Object.entries(checks)) console.log(`  ${passed}/${runs}  ${check}`);
+      for (const [model, used] of Object.entries(usage)) {
+        console.log(`  mean ${model}: ${used.calls} calls, ${used.input} new input, ${used.cacheRead} cached input, ${used.output} output`);
+      }
+    }
   } else {
-    throw new Error("Usage: autopilot-harness.mjs run|prepare bug|feature|plan-only [--force-skill], or grade RUN_DIR");
+    throw new Error("Usage: autopilot-harness.mjs run|run-rpc|prepare bug|feature|plan-only [--force-skill], grade RUN_DIR, or summary RUN_DIR...");
   }
 }
 
