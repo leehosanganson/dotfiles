@@ -72,7 +72,8 @@ function evidence(entries) {
     const result = text(msg.content);
     const ok = !msg.isError && !/^System One denied this tool call\.|^Command exited with code [1-9]/m.test(result);
     const args = call.arguments ?? {};
-    const observed = [{ index, name: call.name, args, ok, result, details: msg.details },
+    const receipt = testReceipts.get(msg.toolCallId);
+    const observed = [{ index, name: call.name, args, ok: ok && receipt?.ok !== false, result: receipt?.output ?? result, details: msg.details },
       ...(msg.nestedCalls?.calls ?? []).filter((nested) => nested.arguments).map((nested) => ({
         index, name: nested.name, args: nested.arguments,
         ok: nested.status === "ok" && testReceipts.get(nested.id)?.ok !== false,
@@ -190,7 +191,7 @@ export function gradeTrace(entries, scenario, loadChild, expectedPrompt) {
   }
   const tests = actions.filter((action) => action.ok && action.name === "bash" &&
     (action.args.command ?? "").split(/\s*(?:&&|;)\s*/).some((command) => {
-      const [node, flag, ...args] = command.trim().split(/\s+/);
+      const [node, flag, ...args] = command.trim().replace(/^[({]\s*/, "").split(/\s+/);
       const files = args.filter((arg) => !arg.startsWith("--"));
       // Output and scheduling options are fine; filters that skip tests are not.
       return node === "node" && flag === "--test" && files.length <= 1 && (!files[0] || files[0] === scenario.testFile) &&
@@ -236,9 +237,11 @@ export function gradeTrace(entries, scenario, loadChild, expectedPrompt) {
       const child = latest && loadChild(latest.notice);
       const final = child?.filter((entry) => entry.message?.role === "assistant")
         .map((entry) => text(entry.message.content)).filter(Boolean).at(-1) ?? "";
-      const approved = latest && reviewed.includes(latest) && verdict(final) === "success";
+      const approved = latest && verdict(final) === "success";
+      const fresh = latest && reviewed.includes(latest);
+      check("Latest evaluator reviewed code tested after the last edit", fresh);
       check("Evaluator explicitly approved the integrated change", approved);
-      if (approved) evaluatedAt = latest.notice.index;
+      if (approved && fresh) evaluatedAt = latest.notice.index;
     }
   }
   check("Main agent committed after evaluator completion", actions.some(({ name, args, ok, index }) =>
@@ -257,6 +260,9 @@ function git(cwd, ...args) {
 }
 
 const hash = (value) => createHash("sha256").update(value).digest("hex").slice(0, 12);
+// Grades from different grader or case code are not comparable, even for the same run.
+export const graderVersion = hash(readFileSync(import.meta.filename, "utf8") +
+  readFileSync(new URL("./autopilot-cases.mjs", import.meta.url), "utf8"));
 
 // Hidden checks are code, so the version covers function source as well as data.
 export const caseVersion = (scenario) =>
@@ -377,7 +383,7 @@ export function gradeRun(target) {
     message.stopReason === "error" && infraError.test(message.errorMessage ?? ""))
     .map(({ model, errorMessage }) => `INFRA ${model ?? "unknown model"}: ${errorMessage.split("\n")[0]}`);
   const status = checks.every(({ ok }) => ok) ? "pass" : infra.length ? "infra" : "fail";
-  return { name, caseVersion, setup, status, checks, notes: [...infra, ...notes], usage: summarizeUsage(traces) };
+  return { name, caseVersion, grader: graderVersion, setup, status, checks, notes: [...infra, ...notes], usage: summarizeUsage(traces) };
 }
 
 function saveGrade(dir) {
@@ -387,10 +393,10 @@ function saveGrade(dir) {
 }
 
 // Runs are comparable only with the same case, pi version, and agent config.
-function groupLabel({ name, caseVersion, setup }) {
+function groupLabel({ name, caseVersion, grader, setup }) {
   if (!caseVersion && !setup) return name;
   const config = setup?.config ? `${setup.config.commit.slice(0, 7)}${setup.config.dirty ? `+${setup.config.dirty.slice(0, 6)}` : ""}` : "?";
-  return `${name} (case ${caseVersion?.slice(0, 7) ?? "?"}, pi ${setup?.pi ?? "?"}, config ${config})`;
+  return `${name} (case ${caseVersion?.slice(0, 7) ?? "?"}, pi ${setup?.pi ?? "?"}, config ${config}${grader ? `, grader ${grader.slice(0, 7)}` : ""})`;
 }
 
 export function summarizeRuns(results) {

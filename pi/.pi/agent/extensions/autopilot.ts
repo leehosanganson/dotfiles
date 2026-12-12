@@ -1,6 +1,23 @@
+import { lstatSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { join, relative, resolve, isAbsolute } from "node:path";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+
+// A test run redirected to a file shows no counts in its tool output, so keep the
+// file's contents with the receipt. Only small regular files inside the project are read.
+function redirectedOutput(command: string, cwd: string) {
+  const parts: string[] = [];
+  for (const [, target] of command.matchAll(/(?:^|[^\d<>&])(?:1|&)?>>?\s*(?![&>])([^\s;&|<>()]+)/g)) {
+    const path = resolve(cwd, target);
+    const inside = relative(cwd, path);
+    if (target === "/dev/null" || !inside || inside.startsWith("..") || isAbsolute(inside)) continue;
+    try {
+      const stat = lstatSync(path);
+      if (stat.isFile() && stat.size <= 256 * 1024) parts.push(`--- ${target} ---\n${readFileSync(path, "utf8")}`);
+    } catch {}
+  }
+  return parts;
+}
 
 export default function (pi: ExtensionAPI) {
   let active = false;
@@ -48,7 +65,7 @@ export default function (pi: ExtensionAPI) {
     }] };
   });
 
-  pi.on("tool_result", (event) => {
+  pi.on("tool_result", (event, ctx) => {
     const text = event.content.filter((part) => part.type === "text").map((part) => part.text).join("\n");
     const guidanceBlock = text.startsWith("Autopilot stage entry missing:");
     if ((event.isError && !guidanceBlock) ||
@@ -58,7 +75,8 @@ export default function (pi: ExtensionAPI) {
       const output = event.content.filter((part) => part.type === "text").map((part) => part.text).join("\n");
       if (/\bnode\s+--test\b/.test(String(event.input.command ?? ""))) pi.appendEntry("autopilot-test-result", {
         toolCallId: event.toolCallId, command: event.input.command,
-        ok: !event.isError && !/Command exited with code [1-9]/.test(output), output,
+        ok: !event.isError && !/Command exited with code [1-9]/.test(output),
+        output: [output, ...redirectedOutput(String(event.input.command), ctx?.cwd ?? process.cwd())].join("\n"),
       });
     }
     if (event.toolName !== "read" || event.isError || typeof event.input.path !== "string") return;

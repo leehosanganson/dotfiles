@@ -59,6 +59,7 @@ export const cases = {
       assert.equal(discounts.SAVE25, 0.25);
       assert.equal(total({ items: [{ price: 10, qty: 3 }], code: "SAVE10" }), 27);
       assert.equal(total({ items: [{ price: 19.99, qty: 1 }], code: "SAVE25" }), 14.99);
+      assert.equal(total({ items: [{ price: 0.97, qty: 1 }], code: "SAVE25" }), 0.73);
       assert.equal(total({ items: [{ price: 0.1, qty: 3 }] }), 0.3);
       assert.throws(() => total({ items: [{ price: 1, qty: 1 }], code: "BOGUS" }), RangeError);
     },

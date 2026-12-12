@@ -1,5 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import registerAutopilot from "../extensions/autopilot.ts";
 
 function harness() {
@@ -18,7 +21,7 @@ function harness() {
       toolName: "read", input: { path: `/skills/${skill}/SKILL.md` }, isError, content: [],
     }),
     call: (toolName: string, input: unknown) => handlers.get("tool_call")?.({ toolName, input }),
-    result: (event: unknown) => handlers.get("tool_result")?.(event),
+    result: (event: unknown, ctx?: unknown) => handlers.get("tool_result")?.(event, ctx),
   };
 }
 
@@ -94,4 +97,22 @@ test("failed nested test results retain their actual output", () => {
     toolCallId: "outer/1", command: "node --test", ok: false,
     output: "tests 3\nfail 1\nCommand exited with code 1",
   } }]);
+});
+
+test("test output redirected to a project file is kept in the receipt", (t) => {
+  const root = mkdtempSync(join(tmpdir(), "autopilot-receipt-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const cwd = join(root, "repo");
+  writeFileSync(join(root, "outside.txt"), "tests 9\nfail 0\n");
+  mkdirSync(cwd);
+  writeFileSync(join(cwd, "review.txt"), "diff\ntests 4\nfail 0\n");
+  const h = harness();
+  h.start("/skill:autopilot Fix");
+  const run = (command: string) => h.result({ toolName: "bash", toolCallId: command, input: { command },
+    content: [{ type: "text", text: "(no output)" }], isError: false }, { cwd });
+  run("set -e; { git diff; node --test; } > review.txt 2>&1");
+  run("node --test >> ../outside.txt");
+  const outputs = h.receipts.map((receipt: any) => receipt.data.output);
+  assert.equal(outputs[0], "(no output)\n--- review.txt ---\ndiff\ntests 4\nfail 0\n");
+  assert.equal(outputs[1], "(no output)");
 });

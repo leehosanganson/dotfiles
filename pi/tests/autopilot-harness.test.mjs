@@ -55,6 +55,34 @@ function implementationTrace() {
   return { parent, worker, evaluator, grade };
 }
 
+test("a test run redirected to a file counts only through its recorded receipt", () => {
+  const graded = (receipt) => {
+    const fixture = implementationTrace();
+    const result = fixture.parent.entries.find((entry) => entry.message?.content === "tests 3\npass 3\nfail 0");
+    const call = fixture.parent.entries.find((entry) => entry.message?.content?.[0]?.id === result.message.toolCallId);
+    call.message.content[0].arguments = { command: "set -e; { git diff; node --test; } > review.txt" };
+    result.message.content = "(no output)";
+    if (receipt) fixture.parent.entries.splice(fixture.parent.entries.indexOf(result) + 1, 0, { customType: "autopilot-test-result",
+      data: { toolCallId: result.message.toolCallId, ok: true, output: "(no output)\n--- review.txt ---\ntests 3\npass 3\nfail 0" } });
+    return failed(fixture.grade());
+  };
+  assert.deepEqual(graded(true), []);
+  assert.ok(graded(false).includes("Main agent ran fixture tests after Build"));
+});
+
+test("evaluator approval and review freshness fail separately", () => {
+  const fixture = implementationTrace();
+  const commit = fixture.parent.entries.findIndex((entry) => entry.message?.content?.[0]?.arguments?.command === "git commit -m fix");
+  const evaluator = fixture.parent.entries.findIndex((entry) => entry.message?.content?.[0]?.arguments?.agent === "evaluator");
+  const late = trace();
+  late.tool("edit", { path: "clamp.mjs" });
+  fixture.parent.entries.splice(evaluator, 0, ...late.entries);
+  assert.ok(commit > evaluator);
+  const names = failed(fixture.grade());
+  assert.ok(names.includes("Latest evaluator reviewed code tested after the last edit"), names.join("; "));
+  assert.ok(!names.includes("Evaluator explicitly approved the integrated change"), names.join("; "));
+});
+
 test("workflow child inventory and resumed evaluator count only with matching trace evidence", () => {
   const fixture = implementationTrace();
   const workerCall = fixture.parent.entries.find((e) => e.message?.content?.[0]?.arguments?.agent === "worker");
@@ -611,6 +639,36 @@ test("each implementation case fails at baseline and passes its outcome checks w
   }
 });
 
+// Plausible wrong fixes; each case's hidden checks must reject every one.
+const mutants = {
+  bug: {
+    "only the zero minimum": "export function clamp(value, min, max) {\n  if (min !== undefined && value < min) return min;\n  if (max && value > max) return max;\n  return value;\n}\n",
+  },
+  feature: {
+    "zero mean for empty input": "export const sum = (numbers) => numbers.reduce((total, n) => total + n, 0);\nexport const summarize = (numbers) => ({ count: numbers.length, mean: numbers.length ? sum(numbers) / numbers.length : 0 });\n",
+  },
+  cart: {
+    "truncates to cents": solutions.cart["cart.mjs"].replaceAll("Math.round(", "Math.floor("),
+    "ignores unknown codes": solutions.cart["cart.mjs"].replace(/ {2}if \(!Object\.hasOwn[^\n]*\n/, "").replace("discounts[cart.code]", "(discounts[cart.code] ?? 0)"),
+  },
+};
+const implementationFile = { bug: "clamp.mjs", feature: "stats.mjs", cart: "cart.mjs" };
+
+test("hidden checks reject plausible wrong implementations", (t) => {
+  for (const [name, wrong] of Object.entries(mutants)) {
+    for (const [label, content] of Object.entries(wrong)) {
+      assert.notEqual(content, solutions[name][implementationFile[name]], `${name}: ${label} must differ from the solution`);
+      const dir = prepare(name);
+      t.after(() => rmSync(dir, { recursive: true, force: true }));
+      const { baseline } = JSON.parse(readFileSync(join(dir, "run.json"), "utf8"));
+      for (const [file, solution] of Object.entries(solutions[name])) writeFileSync(join(dir, "repo", file), solution);
+      writeFileSync(join(dir, "repo", implementationFile[name]), content);
+      commitAll(join(dir, "repo"), "wrong fix");
+      assert.ok(failed(gradeRepo(dir, cases[name], baseline)).includes("Hidden behavior assertions passed"), `${name}: ${label}`);
+    }
+  }
+});
+
 test("documentation cases fail when the docs do not describe the change", (t) => {
   for (const name of ["feature", "cart"]) {
     const dir = prepare(name);
@@ -654,6 +712,9 @@ test("summary groups by case and setup, lists runs, shows cache hits, and bounds
   assert.match(lines, /mean astra: 2 calls, 25 new input, 75 cached input \(75% cache hit\), 10 output, est \$0\.000060 per run/);
   assert.match(lines, /^ {2}pass {2}\/runs\/a$/m);
   assert.match(lines, /^ {2}infra {1}\/runs\/b$/m);
+  const regraded = formatSummary([result("/runs/a", "pass", { grader: "0123456789ab" }), result("/runs/d", "pass", { grader: "ba9876543210" })]).join("\n");
+  assert.match(regraded, /^bug \(case c0ffee0, pi 1\.6\.1, config abcdef1, grader 0123456\): 1\/1 /m);
+  assert.match(regraded, /^bug \(case c0ffee0, pi 1\.6\.1, config abcdef1, grader ba98765\): 1\/1 /m);
 });
 
 test("summary CLI skips run directories that never produced a session", (t) => {
