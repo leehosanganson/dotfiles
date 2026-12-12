@@ -35,8 +35,11 @@ test("default and preferred child models remain registered and in scope", () => 
 test("ChatGPT models behind LiteLLM send prompt cache routing so the cache can hit", () => {
   const chatgpt = models.providers.litellm.models.filter(({ id }) => id.startsWith("chatgpt/"));
   assert.ok(chatgpt.length > 0);
-  for (const { id, compat } of chatgpt) {
+  for (const model of chatgpt) {
+    const { id, compat } = model;
     assert.equal(compat?.promptCacheKeyMode, "enabled", `${id} must send prompt_cache_key`);
     assert.equal(compat?.sendSessionAffinityHeaders, true, `${id} must send session affinity`);
+    // LiteLLM's Chat Completions translation breaks the ChatGPT cache once tool calls appear.
+    assert.equal(model.api, "openai-responses", `${id} must use the Responses API`);
   }
 });
