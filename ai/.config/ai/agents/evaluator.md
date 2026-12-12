@@ -96,3 +96,4 @@ Completeness: ✅/❌ | Correctness: ✅/❌ | Style: ✅/❌ | Constraints: ✅
 - **Outcome based on actual file content, not stated expectations.** Read every relevant file; do not assume correctness.
 - **Cross-item parallelism applies only to independent task-item sets.**
 - Use only `success`, `incomplete`, or `failed` when reporting outcome.
+- If the brief asks for a different report shape, use it, but still end with the `### Outcome` section and its one bold verdict, outside any code block. The parent must not commit on "no blocking findings" alone.
