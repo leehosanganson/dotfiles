@@ -48,7 +48,6 @@
       "enforce": true,
       "strict": true,
       "allow": [
-        "litellm/quota/chatgpt/gpt-6-luna",
         "litellm/chatgpt/gpt-6-luna",
         "litellm/chatgpt/gpt-6-astra",
         "litellm/chatgpt/gpt-6.3-astra",

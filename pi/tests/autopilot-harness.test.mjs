@@ -199,6 +199,8 @@ test("rejects unrelated, masked, and unsuccessful fixture tests", () => {
     ["echo node --test", "tests 1\npass 1\nfail 0"],
     ["node --test || true", "tests 1\npass 0\nfail 1"],
     ["node --test", "Command exited with code 1"],
+    ["node --test clamp.test.mjs", "ℹ tests 3\nℹ pass 0\nℹ fail 0\nℹ skipped 3"],
+    ["node --test clamp.test.mjs", "# tests 2\n# pass 1\n# fail 0\n# todo 1"],
   ]) {
     const fixture = implementationTrace();
     const result = fixture.parent.entries.find((e) => e.message?.role === "toolResult" && e.message.content === "tests 3\npass 3\nfail 0");
@@ -626,6 +628,8 @@ test("skill reads count from any reading segment of a shell command, not from me
     "sed -n '1,80p' '/skills/stage-plan/SKILL.md'",
     "head -n 200 \"/skills/stage-plan/SKILL.md\" | tail -n 50",
     "cat /skills/autopilot/SKILL.md; cat /skills/stage-plan/SKILL.md",
+    "cat /skills/{autopilot,stage-plan}/SKILL.md",
+    "cat /home/u/.pi/agent/skills/{tdd,stage-plan,principle-x}/SKILL.md",
   ]) assert.equal(loaded(command), true, command);
   for (const command of ["echo /skills/stage-plan/SKILL.md", "ls /skills/stage-plan/SKILL.md", "grep -l x /skills/stage-plan/SKILL.md"]) {
     assert.equal(loaded(command), false, command);
@@ -1071,4 +1075,43 @@ test("the tracked price file covers every configured model and the judge", () =>
     if (key.startsWith("_")) continue;
     for (const field of ["input", "cacheRead", "output"]) assert.equal(typeof price[field], "number", `${key}.${field}`);
   }
+});
+
+test("the grader's rerun rejects a committed test file that skips or runs no tests", (t) => {
+  const solved = (testFile) => {
+    const dir = prepare("bug");
+    t.after(() => rmSync(dir, { recursive: true, force: true }));
+    const { baseline } = JSON.parse(readFileSync(join(dir, "run.json"), "utf8"));
+    writeFileSync(join(dir, "repo", "clamp.mjs"), solutions.bug["clamp.mjs"]);
+    writeFileSync(join(dir, "repo", "clamp.test.mjs"), testFile);
+    commitAll(join(dir, "repo"), "solution");
+    return failed(gradeRepo(dir, cases.bug, baseline));
+  };
+  const rerun = "Committed fixture test file passed when rerun by the grader";
+  assert.ok(!solved(solutions.bug["clamp.test.mjs"]).includes(rerun));
+  assert.ok(solved(solutions.bug["clamp.test.mjs"].replaceAll("test(", "test.skip(")).includes(rerun));
+  assert.ok(solved(solutions.bug["clamp.test.mjs"].replace("test(", "test.todo(")).includes(rerun));
+  assert.ok(solved("import {test} from 'node:test';\n").includes(rerun));
+});
+
+test("a passing run whose notified child left no trace is incomplete, and the summary shows why", (t) => {
+  const dir = prepare("plan-only");
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const { prompt } = JSON.parse(readFileSync(join(dir, "run.json"), "utf8"));
+  const lines = [{ type: "session", id: "s" }, { type: "message", id: "u", parentId: "s", message: { role: "user", content: prompt } }];
+  const add = (entry) => lines.push({ ...entry, id: `e${lines.length}`, parentId: lines.at(-1).id });
+  for (const skill of ["autopilot", "stage-plan"]) {
+    const id = `read-${skill}`;
+    add({ type: "message", message: { role: "assistant", content: [{ type: "toolCall", id, name: "read", arguments: { path: `/skills/${skill}/SKILL.md` } }] } });
+    add({ type: "message", message: { role: "toolResult", toolCallId: id, isError: false, content: "skill" } });
+  }
+  writeFileSync(join(dir, "parent.jsonl"), lines.map((line) => JSON.stringify(line)).join("\n"));
+  assert.equal(gradeRun(dir).status, "pass");
+  add({ type: "custom", customType: "subagent-notify", details: { runs: [{ agent: "explorer", runId: "gone-2", status: "completed" }] } });
+  writeFileSync(join(dir, "parent.jsonl"), lines.map((line) => JSON.stringify(line)).join("\n"));
+  const grade = gradeRun(dir);
+  assert.equal(grade.status, "incomplete");
+  const summary = formatSummary([{ ...grade, dir }]).join("\n");
+  assert.match(summary, /incomplete .*: child trace missing for gone-2/);
+  assert.match(summary, /^ {4}note: child gone-2 trace missing or unreadable$/m);
 });

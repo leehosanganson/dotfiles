@@ -34,11 +34,26 @@ export function readTrace(path) {
 }
 
 // Text a successful call read in full or in part: a read path, or shell segments that print files.
+// Expands shell brace lists such as `skills/{tdd,stage-plan}/SKILL.md`, which agents use to read several files at once.
+function expandBraces(text) {
+  const match = text.match(/\{([^{}\s]*,[^{}\s]*)\}/);
+  if (!match) return [text];
+  return match[1].split(",").flatMap((part) => expandBraces(text.slice(0, match.index) + part + text.slice(match.index + match[0].length)));
+}
+
 function readPaths({ name, args }) {
   if (name === "read") return [args.path ?? ""];
   if (name !== "bash") return [];
   return (args.command ?? "").split(/\s*(?:&&|\|\||[;|\n])\s*/)
-    .filter((segment) => /^(?:cat|head|tail|nl|less|more|bat|sed\s+-n)\b/.test(segment));
+    .filter((segment) => /^(?:cat|head|tail|nl|less|more|bat|sed\s+-n)\b/.test(segment))
+    .flatMap(expandBraces);
+}
+
+// A node --test summary that ran at least one test, failed none, and skipped none.
+function cleanTestSummary(output = "") {
+  const count = (name) => output.match(new RegExp(`(?:^|\\n)(?:ℹ\\s*|#\\s*)?${name}\\s+(\\d+)\\b`))?.[1];
+  return Number(count("tests")) > 0 && Number(count("pass")) > 0 && count("fail") === "0" &&
+    ["skipped", "todo", "cancelled"].every((name) => !Number(count(name) ?? 0));
 }
 
 const mutatingTools = new Set(["edit", "write", "apply_patch", "multi_edit"]);
@@ -255,8 +270,7 @@ export function gradeTrace(entries, scenario, loadChild, expectedPrompt, { commi
   }
   const tests = actions.filter((action) => action.ok && action.name === "bash" &&
     fixtureTest(action.args.command ?? "", scenario.testFile) && (countUncaptured && uncapturedRun(action) ||
-      /(?:^|\n)(?:ℹ\s*|#\s*)?tests\s+[1-9]\d*\b/.test(action.result ?? "") &&
-      /(?:^|\n)(?:ℹ\s*|#\s*)?fail\s+0\b/.test(action.result ?? "")));
+      cleanTestSummary(action.result)));
   const testsAfterBuild = tests.filter(({ index }) => index > skills.get("stage-build"));
   check("Main agent ran fixture tests after Build", testsAfterBuild.length);
   let evaluatedAt;
@@ -398,7 +412,10 @@ export function gradeRepo(dir, scenario, baseline) {
   if (!scenario.verify) return [{ name: "Plan left the repository unchanged", ok: head === baseline && !status, kind: "outcome" }];
   const files = git(repo, "diff", "--name-only", baseline, head).split("\n").filter(Boolean);
   const allowed = Object.keys(scenario.files);
-  const test = spawnSync(process.execPath, ["--test", scenario.testFile], { cwd: repo, encoding: "utf8", timeout: 15_000 });
+  // Ask for the spec summary explicitly; a NODE_TEST_CONTEXT inherited from an outer test runner would hide it.
+  const { NODE_TEST_CONTEXT, ...testEnv } = process.env;
+  const test = spawnSync(process.execPath, ["--test", "--test-reporter=spec", scenario.testFile],
+    { cwd: repo, encoding: "utf8", timeout: 15_000, env: testEnv });
   const name = Object.keys(cases).find((key) => cases[key] === scenario);
   const behavior = spawnSync(process.execPath, ["--input-type=module", "-e", `
     import { join } from 'node:path';
@@ -409,7 +426,9 @@ export function gradeRepo(dir, scenario, baseline) {
   const checks = [
     { name: "Clean, scoped local commit with implementation and tests", ok: !status && files.includes(scenario.testFile) &&
       files.some((file) => !file.endsWith(".test.mjs") && file.endsWith(".mjs")) && files.every((file) => allowed.includes(file)) },
-    { name: "Committed fixture test file passed when rerun by the grader", ok: test.status === 0 },
+    { name: "Committed fixture test file passed when rerun by the grader", ok: test.status === 0 && cleanTestSummary(test.stdout) &&
+      // A file with no tests is reported as one passing test named after the file.
+      test.stdout.split("\n").some((line) => /^\s*✔ /.test(line) && !line.trim().startsWith(`✔ ${scenario.testFile} (`)) },
     { name: "Hidden behavior assertions passed", ok: behavior.status === 0 },
   ];
   if (scenario.docs) {
@@ -483,7 +502,7 @@ export function gradeRun(target) {
   const uncaptured = !checks.every(({ ok }) => ok) &&
     [...gradeTrace(entries, cases[name], child, prompt, { committed, countUncaptured: true }), ...repoChecks].every(({ ok }) => ok);
   const graded = gradeStatus(checks, { infra: infra.length > 0, uncaptured });
-  const status = missing.length && graded !== "pass" && graded !== "infra" ? "incomplete" : graded;
+  const status = missing.length && graded !== "infra" ? "incomplete" : graded;
   const reason = status === "incomplete" ? `child trace missing for ${missing.join(", ")}` :
     status === "unverifiable" ? "fixture test output was redirected to a file and not captured" : undefined;
   return { name, caseVersion, grader: graderVersion, setup, forced, status, checks,
@@ -607,6 +626,7 @@ export function formatSummary(results, prices = {}) {
     }
     for (const result of results.filter((result) => groupLabel(result) === label)) {
       lines.push(`  ${result.status.padEnd(5)} ${result.dir}${result.reason ? `: ${result.reason}` : ""}`);
+      for (const note of result.notes ?? []) lines.push(`    note: ${note}`);
     }
   }
   return lines;

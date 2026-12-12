@@ -37,9 +37,20 @@ test('only registered ChatGPT models get a quota alias', () => {
   assert.deepEqual([...harness().models.keys()], ['quota/chatgpt/gpt-6-luna']);
 });
 
-test('native rate limit retry skips other ChatGPT models', () => {
+test('a plain rate limit retries on ChatGPT and never starts paid spend', () => {
   const h = harness();
-  const message = h.error('429 Too Many Requests');
+  for (const text of ['429 Too Many Requests', 'rate_limit_exceeded: slow down', 'Rate limit reached for requests']) {
+    const message = h.error(text);
+    assert.equal(h.route({ reason: 'retry', failed: { model: message, message } }).model.id, sol, text);
+    assert.equal(h.settle(message), undefined, text);
+  }
+  assert.equal(h.route().model.id, sol);
+  assert.equal(h.notices.length, 0);
+});
+
+test('ChatGPT usage-limit exhaustion on a native retry switches to OpenRouter', () => {
+  const h = harness();
+  const message = h.error('429 usage_limit_reached: The usage limit has been reached');
   assert.equal(h.route({ reason: 'retry', failed: { model: message, message } }).model.id, luna);
   assert.equal(h.route().model.id, luna);
   assert.equal(h.notices.length, 1);

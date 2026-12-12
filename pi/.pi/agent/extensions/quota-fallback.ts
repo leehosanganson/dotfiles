@@ -4,7 +4,7 @@ const provider = "litellm";
 const fallback = "openrouter/gpt-6-luna";
 const marker = "quota-fallback-openrouter";
 const primaries = ["chatgpt/gpt-6-luna"];
-const limit = /\b(?:429|too many requests|rate[ _-]?limit(?:ed|[ _-]exceeded)?|insufficient_quota|quota (?:exceeded|exhausted)|out of quota|monthly usage limit reached)\b/i;
+const limit = /\b(?:insufficient_quota|quota (?:exceeded|exhausted)|out of quota|usage[ _-]limit(?: has been)?[ _-]reached)\b/i;
 
 export default function (pi: ExtensionAPI) {
   if (typeof pi.registerVirtualModel !== "function") return;
