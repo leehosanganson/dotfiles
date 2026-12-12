@@ -225,6 +225,9 @@ test("grade CLI uses retained child evidence and rejects it when removed", (t) =
   const missing = grade();
   assert.equal(missing.status, 1);
   assert.match(missing.stdout, /FAIL  Evaluator loaded code-review after main-agent tests/);
+  // summary prefers grade.json, so a regrade must replace the saved result.
+  const saved = JSON.parse(readFileSync(join(dir, "grade.json"), "utf8"));
+  assert.equal(saved.checks.find(({ name }) => name === "Evaluator loaded code-review after main-agent tests").ok, false);
 });
 
 test("plan-only passes with observed skill reads and fails after a user nudge", () => {

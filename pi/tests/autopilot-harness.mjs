@@ -381,7 +381,9 @@ export function gradeRun(target) {
 }
 
 function saveGrade(dir) {
-  writeFileSync(join(dir, "grade.json"), JSON.stringify(gradeRun(dir), null, 2));
+  const result = gradeRun(dir);
+  writeFileSync(join(dir, "grade.json"), JSON.stringify(result, null, 2));
+  return result;
 }
 
 // Runs are comparable only with the same case, pi version, and agent config.
@@ -469,7 +471,6 @@ async function main([command, target, option]) {
     if (command === "run-rpc") {
       const { runRpc } = await import("./autopilot-rpc.mjs");
       await runRpc(dir);
-      saveGrade(dir);
       await main(["grade", dir]);
     }
     if (command === "run") {
@@ -483,11 +484,10 @@ async function main([command, target, option]) {
       }
       if (result.error) throw result.error;
       if (result.status !== 0) throw new Error(`Pi exited with ${result.status ?? result.signal}`);
-      saveGrade(dir);
       main(["grade", dir]);
     }
   } else if (command === "grade" && target && !option) {
-    const { status, checks, notes, usage } = gradeRun(target);
+    const { status, checks, notes, usage } = saveGrade(target);
     for (const note of notes) console.log(`NOTE  ${note}`);
     for (const kind of ["outcome", "process"]) {
       console.log(`${kind === "outcome" ? "Outcome" : "Process"} checks:`);
