@@ -16,14 +16,14 @@ export default function (pi: ExtensionAPI) {
     !ctx.sessionManager.getEntries().some((entry) =>
       entry.type === "message" && entry.message.role === "toolResult");
   const data = (ctx: ExtensionContext) => ({ sessionId: ctx.sessionManager.getSessionId() });
-  // The fallback is billed outside the ChatGPT subscription, so say so once per session,
+  // The fallback is billed outside the ChatGPT subscription and lasts for the session, so say so once per session,
   // including a resumed one, and on stderr when no UI will show it.
   let announced = false;
   pi.on("session_start", () => { announced = false; });
   const announce = (ctx: ExtensionContext) => {
     if (announced) return;
     announced = true;
-    const text = `ChatGPT quota exhausted; this session uses paid ${provider}/${fallback}`;
+    const text = `ChatGPT quota exhausted; paid ${provider}/${fallback} serves the rest of this session; start a new session to return to ChatGPT`;
     if (ctx.hasUI) ctx.ui.notify(text, "warning");
     else process.stderr.write(`quota-fallback: ${text}\n`);
   };

@@ -65,6 +65,7 @@ test('a headless session warns on stderr, once, and again after a resume', (t) =
   assert.equal(h.notices.length, 0);
   assert.equal(written.length, 1);
   assert.match(written[0], /paid litellm\/openrouter\/gpt-6-luna/);
+  assert.match(written[0], /rest of this session; start a new session to return to ChatGPT/);
   h.handlers.get('session_start')({}, h.ctx);
   assert.equal(h.route().model.id, luna);
   assert.equal(written.length, 2);

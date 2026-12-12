@@ -26,7 +26,7 @@ test('without LITELLM_BASE_URL the tracked models.json host stays in effect', ()
 });
 
 test('an invalid LITELLM_BASE_URL is ignored with a warning', () => {
-  for (const value of ['not a url', 'file:///tmp/key', 'https://user:pw@gateway.example/v1']) {
+  for (const value of ['not a url', 'file:///tmp/key', 'https://user:pw@gateway.example/v1', 'https://gateway.example/v1?pw=1', 'https://gateway.example/v1#pw']) {
     const { registered, warnings } = load({ LITELLM_BASE_URL: value });
     assert.deepEqual(registered, [], value);
     assert.equal(warnings.length, 1, value);

@@ -43,7 +43,10 @@ const read = (file) => new URL(JSON.parse(require("fs").readFileSync(file, "utf8
 const [main, judge] = process.argv.slice(1).map(read);
 if (main !== judge) console.log(`warning: models.json uses ${main} but pi-system-one.json uses ${judge}`);
 const override = process.env.LITELLM_BASE_URL?.trim();
-console.log(override ? `endpoint: LITELLM_BASE_URL=${override} (used by pi and System One)` : `endpoint: ${main} (tracked default; set LITELLM_BASE_URL to use another LiteLLM host)`);
+// Same rule as extensions/litellm-endpoint.ts and System One: a plain http(s) URL, never credentials.
+const plain = (value) => { try { const url = new URL(value); return /^https?:$/.test(url.protocol) && !url.username && !url.password && !url.search && !url.hash; } catch { return false; } };
+if (override && !plain(override)) console.log(`warning: LITELLM_BASE_URL is not a plain http(s) URL such as https://host/v1, so pi ignores it and System One advice fails; endpoint: ${main} for pi`);
+else console.log(override ? `endpoint: LITELLM_BASE_URL=${override} (used by pi and System One)` : `endpoint: ${main} (tracked default; set LITELLM_BASE_URL to use another LiteLLM host)`);
 ' "$pi_source/agent/models.json" "$pi_source/agent/pi-system-one.json" || true
 if [[ -z "${LITELLM_API_KEY:-}" && ! -r "$HOME/.config/sops-nix/secrets/litellm-pi-api-key" ]]; then
   echo "warning: no LiteLLM key (LITELLM_API_KEY unset and no ~/.config/sops-nix/secrets/litellm-pi-api-key); model calls and System One advice will fail"

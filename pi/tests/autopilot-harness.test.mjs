@@ -534,7 +534,7 @@ test("fixture test runs may add node test options but not other test files", () 
   for (const command of ["node --test --test-reporter=spec", "node --test --test-reporter=spec clamp.test.mjs", "git diff && node --test --test-concurrency=1"]) {
     assert.equal(testsCheck(command), true, command);
   }
-  for (const command of ["node --test --test-reporter=spec unrelated.test.mjs", "node --test --test-reporter=spec || true", "node --test --test-name-pattern=nonzero", "node --test --test-reporter=./fake.mjs"]) {
+  for (const command of ["node --test --test-reporter=spec unrelated.test.mjs", "node --test --test-reporter=spec || true", "node --test --test-name-pattern=nonzero", "node --test --test-reporter=./fake.mjs", "node --test --test-reporter=dot", "node --test --test-reporter=junit clamp.test.mjs", "node --test --test-reporter=lcov"]) {
     assert.equal(testsCheck(command), false, command);
   }
 });
@@ -950,3 +950,36 @@ test("excluded runs stay out of the pass rate but their spend and reasons are re
   assert.match(lines, /^ {2}unverifiable {1}\/runs\/c: test output was redirected and not captured$/m);
   assert.match(lines, /^ {2}incomplete {1}\/runs\/d: no parent\.jsonl$/m);
 });
+
+test("a trace cut off mid-line keeps its complete entries", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "trace-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const file = join(dir, "parent.jsonl");
+  const lines = [{ type: "session", id: "s" }, { type: "message", id: "a", parentId: "s", message: { role: "user", content: "hi" } }];
+  writeFileSync(file, lines.map((line) => JSON.stringify(line)).join("\n") + '\n{"type":"message","id":"b","par');
+  assert.deepEqual(readTrace(file).map(({ id }) => id), ["s", "a"]);
+  writeFileSync(file, '{"type":"sess\n' + lines.map((line) => JSON.stringify(line)).join("\n"));
+  assert.throws(() => readTrace(file), /JSON/);
+});
+
+test("an incomplete run keeps the spend its readable trace recorded, and that spend counts in the mean", (t) => {
+  const dir = prepare("plan-only");
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const usage = { input: 1000, cacheRead: 0, output: 10 };
+  writeFileSync(join(dir, "parent.jsonl"), [
+    { type: "session", id: "s" },
+    { type: "message", id: "a", parentId: "s", message: { role: "assistant", model: "astra", usage, content: [] } },
+  ].map((line) => JSON.stringify(line)).join("\n") + "\n{");
+  const run = JSON.parse(readFileSync(join(dir, "run.json"), "utf8"));
+  writeFileSync(join(dir, "run.json"), JSON.stringify({ ...run, name: "no-such-case" }));
+  const grade = harness.saveGradeOrIncomplete(dir);
+  assert.equal(grade.status, "incomplete");
+  assert.deepEqual(grade.usage, { astra: { calls: 1, input: 1000, cacheRead: 0, output: 10 } });
+  const setup = { pi: "1.6.1", config: { commit: "abcdef1234567", dirty: false } };
+  const base = { name: "bug", caseVersion: "c0ffee000000", setup, notes: [] };
+  const pass = { ...base, status: "pass", checks: [{ name: "c", ok: true }], usage: { astra: { calls: 1, input: 1000, cacheRead: 0, output: 10 } } };
+  const [summary] = Object.values(harness.summarizeRuns([pass, pass, { ...base, status: "incomplete", checks: [], usage: grade.usage }]));
+  assert.equal(summary.usage.astra.input, 1000);
+  assert.deepEqual(summary.excludedUsage, {});
+});
+

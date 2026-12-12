@@ -9,8 +9,21 @@ import { cases } from "./autopilot-cases.mjs";
 const text = (content) => typeof content === "string" ? content :
   (content ?? []).filter((part) => part.type === "text").map((part) => part.text).join("\n");
 
+// A killed run can leave its last line half written; keep the complete entries before it.
+function readEntries(path) {
+  const lines = readFileSync(path, "utf8").trim().split("\n");
+  return lines.flatMap((line, index) => {
+    try {
+      return [JSON.parse(line)];
+    } catch (error) {
+      if (index === lines.length - 1 && lines.length > 1) return [];
+      throw error;
+    }
+  });
+}
+
 export function readTrace(path) {
-  const entries = readFileSync(path, "utf8").trim().split("\n").map((line) => JSON.parse(line));
+  const entries = readEntries(path);
   const byId = new Map(entries.filter((entry) => entry.id).map((entry) => [entry.id, entry]));
   const branch = [];
   for (let entry = entries.at(-1); entry?.id; entry = byId.get(entry.parentId)) {
@@ -73,7 +86,7 @@ function fixtureTest(command, testFile) {
     const files = args.filter((arg) => !arg.startsWith("--"));
     // Output and scheduling options are fine; filters that skip tests are not.
     return node === "node" && flag === "--test" && files.length <= 1 && (!files[0] || files[0] === testFile) &&
-      args.filter((arg) => arg.startsWith("--")).every((arg) => /^--test-(?:reporter=(?:spec|tap|dot|junit|lcov)|(?:concurrency|timeout)=\d+)$/.test(arg));
+      args.filter((arg) => arg.startsWith("--")).every((arg) => /^--test-(?:reporter=(?:spec|tap)|(?:concurrency|timeout)=\d+)$/.test(arg));
   });
 }
 
@@ -396,7 +409,7 @@ export function gradeRepo(dir, scenario, baseline) {
   const checks = [
     { name: "Clean, scoped local commit with implementation and tests", ok: !status && files.includes(scenario.testFile) &&
       files.some((file) => !file.endsWith(".test.mjs") && file.endsWith(".mjs")) && files.every((file) => allowed.includes(file)) },
-    { name: "Fixture test suite independently passed", ok: test.status === 0 },
+    { name: "Committed fixture test file passed when rerun by the grader", ok: test.status === 0 },
     { name: "Hidden behavior assertions passed", ok: behavior.status === 0 },
   ];
   if (scenario.docs) {
@@ -482,7 +495,10 @@ export function saveGradeOrIncomplete(dir) {
     return saveGrade(dir);
   } catch (error) {
     const { name, caseVersion, setup } = JSON.parse(readFileSync(join(dir, "run.json"), "utf8"));
-    return writeGrade(dir, { name, caseVersion, grader: graderVersion, setup, status: "incomplete", checks: [], notes: [], usage: {},
+    // Keep whatever spend the parent trace recorded, so a failed run does not look free.
+    let usage = {};
+    try { usage = summarizeUsage([readEntries(join(dir, "parent.jsonl"))]); } catch { /* No readable parent trace. */ }
+    return writeGrade(dir, { name, caseVersion, grader: graderVersion, setup, status: "incomplete", checks: [], notes: [], usage,
       reason: `cannot grade: ${error.message.split("\n")[0]}` });
   }
 }
@@ -513,14 +529,14 @@ export function summarizeRuns(results) {
       continue;
     }
     total.runs++;
+    // An incomplete run counts as a non-pass, so its spend belongs in the per-run mean.
+    addUsage(total.usage, usage);
     if (result.status === "incomplete") {
       total.incomplete++;
-      addUsage(total.excludedUsage, usage);
       continue;
     }
     if (checks.every(({ ok }) => ok)) total.perfect++;
     for (const { name: check, ok } of checks) total.checks[check] = (total.checks[check] ?? 0) + Number(ok);
-    addUsage(total.usage, usage);
   }
   for (const total of Object.values(summary)) {
     for (const sum of Object.values(total.usage)) for (const key of Object.keys(sum)) sum[key] = Math.round(sum[key] / total.runs);

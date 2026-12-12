@@ -11,8 +11,8 @@ export default function (pi: ExtensionAPI, env: NodeJS.ProcessEnv = process.env)
   } catch {
     url = undefined;
   }
-  if (!url || (url.protocol !== "https:" && url.protocol !== "http:") || url.username || url.password) {
-    process.stderr.write("litellm-endpoint: ignoring LITELLM_BASE_URL; it must be a plain http(s) URL such as https://host/v1\n");
+  if (!url || (url.protocol !== "https:" && url.protocol !== "http:") || url.username || url.password || url.search || url.hash) {
+    process.stderr.write("litellm-endpoint: ignoring LITELLM_BASE_URL; it must be a plain http(s) URL such as https://host/v1, with no credentials, query, or fragment\n");
     return;
   }
   pi.registerProvider("litellm", { baseUrl: value });
