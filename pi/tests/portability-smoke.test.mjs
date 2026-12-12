@@ -6,7 +6,6 @@ import assert from "node:assert/strict";
 import { execFileSync, spawn, spawnSync } from "node:child_process";
 import {
   copyFileSync,
-  cpSync,
   existsSync,
   lstatSync,
   mkdirSync,
@@ -19,7 +18,7 @@ import {
   symlinkSync,
 } from "node:fs";
 import { homedir, tmpdir } from "node:os";
-import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { test } from "node:test";
 
@@ -66,16 +65,8 @@ function copyCheckout(sourceRoot, destination) {
     }
     return;
   }
-  cpSync(join(sourceRoot, "pi"), join(destination, "pi"), {
-    recursive: true,
-    verbatimSymlinks: true,
-    filter: (source) => !source.split(sep).includes("node_modules") && !source.split(sep).includes(".git"),
-  });
-  cpSync(join(sourceRoot, "ai"), join(destination, "ai"), {
-    recursive: true,
-    verbatimSymlinks: true,
-    filter: (source) => !source.split(sep).includes("node_modules") && !source.split(sep).includes(".git"),
-  });
+  // Without Git there is no safe way to tell tracked files from private agent state.
+  throw new Error(`${sourceRoot} is not a Git checkout; refusing to copy it because the agent directory may hold credentials and sessions`);
 }
 
 // Walk the copied agent directory: every symlink must be relative and resolve inside the copied checkout.
