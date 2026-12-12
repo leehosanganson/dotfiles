@@ -3,6 +3,9 @@ import { uuidv7 } from "@earendil-works/pi-ai";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 
 const COMPACT_THRESHOLD = 0.7;
+// Each decision call is a real model request, so it is recorded like System One's judge calls: one entry per call,
+// failed or not, which the Autopilot harness adds to its usage summary under the model's own ID.
+export const COMPACTION_USAGE_ENTRY = "compaction-gate-usage";
 const MAX_EXCERPT_CHARS = 300;
 const DECISION_PROMPT =
   "Given usage and these short conversation excerpts, is compaction warranted now to protect " +
@@ -79,37 +82,46 @@ export default function (pi: ExtensionAPI) {
       const percent = usage.tokens / model.contextWindow;
       if (!Number.isFinite(percent) || percent < COMPACT_THRESHOLD) return;
 
-      const response = await complete(
-        model,
-        {
-          messages: [
-            {
-              role: "user",
-              content: [
-                {
-                  type: "text",
-                  text: [
-                    `Context usage: ${usage.tokens} / ${model.contextWindow} tokens (${(percent * 100).toFixed(1)}%).`,
-                    getDecisionContext(ctx),
-                    DECISION_PROMPT,
-                  ]
-                    .filter(Boolean)
-                    .join("\n\n"),
-                },
-              ],
-              timestamp: Date.now(),
-            },
-          ],
-        },
-        {
-          apiKey: auth.apiKey,
-          headers: auth.headers,
-          env: auth.env,
-          maxTokens: 8,
-          cacheRetention: "none",
-          sessionId: uuidv7(),
-        },
-      );
+      let response: Awaited<ReturnType<typeof complete>> | undefined;
+      try {
+        response = await complete(
+          model,
+          {
+            messages: [
+              {
+                role: "user",
+                content: [
+                  {
+                    type: "text",
+                    text: [
+                      `Context usage: ${usage.tokens} / ${model.contextWindow} tokens (${(percent * 100).toFixed(1)}%).`,
+                      getDecisionContext(ctx),
+                      DECISION_PROMPT,
+                    ]
+                      .filter(Boolean)
+                      .join("\n\n"),
+                  },
+                ],
+                timestamp: Date.now(),
+              },
+            ],
+          },
+          {
+            apiKey: auth.apiKey,
+            headers: auth.headers,
+            env: auth.env,
+            maxTokens: 8,
+            cacheRetention: "none",
+            sessionId: uuidv7(),
+          },
+        );
+      } finally {
+        const used = response?.usage;
+        pi.appendEntry(COMPACTION_USAGE_ENTRY, {
+          model: model.id,
+          ...(used && { input: (used.input ?? 0) + (used.cacheWrite ?? 0), cacheRead: used.cacheRead ?? 0, output: used.output ?? 0 }),
+        });
+      }
 
       if (response.stopReason !== "stop" || response.errorMessage) return;
 

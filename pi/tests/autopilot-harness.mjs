@@ -241,6 +241,13 @@ export function summarizeUsage(traces) {
       total.output += entry.data?.output ?? 0;
       continue;
     }
+    // The compaction gate's decision calls run on the session's own model, so they count, and are priced, as that model.
+    if (entry.type === "custom" && entry.customType === "compaction-gate-usage") {
+      const total = usage[entry.data?.model ?? "unknown"] ??= { calls: 0, input: 0, cacheRead: 0, output: 0 };
+      total.calls++;
+      for (const key of ["input", "cacheRead", "output"]) total[key] += entry.data?.[key] ?? 0;
+      continue;
+    }
     const { role, model, usage: used } = entry.message ?? {};
     if (role !== "assistant" || !used) continue;
     const total = usage[model ?? "unknown"] ??= { calls: 0, input: 0, cacheRead: 0, output: 0 };
@@ -328,8 +335,9 @@ export function gradeTrace(entries, scenario, loadChild, expectedPrompt, { commi
     });
     check(role === "worker" ? "Worker loaded a relevant skill and edited a fixture test or documentation file" :
       "Evaluator loaded code-review after main-agent tests", reviewed.length);
-    // Ordering depends on when the worker finished, not on whether it loaded a skill.
-    if (role === "worker") workerCompletedAt = runs.at(-1)?.notice.index;
+    // Ordering depends on when the last worker finished, not on whether it loaded a skill; with concurrent
+    // workers the last launched is not always the last to finish.
+    if (role === "worker" && runs.length) workerCompletedAt = Math.max(...runs.map(({ notice }) => notice.index));
     if (role === "evaluator") {
       const latestAttempt = launches.filter(({ args }) => args.agent === role).at(-1);
       const latest = runs.find(({ launch }) => launch === latestAttempt);
@@ -716,7 +724,7 @@ export function formatSummary(results, prices = {}) {
       const perRun = paid + flat;
       const unpriced = models.filter((model) => !prices[model]);
       const counted = infra + unverifiable;
-      lines.push(`  est total $${perRun.toPrecision(2)} per run, ` +
+      lines.push(`  est ${unpriced.length ? "partial " : ""}total $${perRun.toPrecision(2)} per run, ` +
         `${perfect ? `$${(perRun * attempted / perfect).toPrecision(2)}` : "n/a"} per passing run` +
         `${counted ? `, counting ${counted} excluded run${counted === 1 ? "" : "s"}` : ""}` +
         ` (paid $${paid.toPrecision(2)}, flat-rate API-equivalent $${flat.toPrecision(2)}` +

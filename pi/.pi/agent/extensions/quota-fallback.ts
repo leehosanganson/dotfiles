@@ -9,8 +9,9 @@ const limit = /\b(?:insufficient_quota|quota (?:exceeded|exhausted)|out of quota
 
 export default function (pi: ExtensionAPI) {
   if (typeof pi.registerVirtualModel !== "function") return;
-  // A paid request costs at most about $0.04 at OpenRouter's Luna list price (a 272k-token prompt and a long answer),
-  // so the default bounds a session at about $9, and cached, shorter turns cost far less.
+  // A paid request costs at most about $0.03 at OpenRouter's Luna list price (a full 200k-token context and a
+  // 16k-token answer), so the default bounds a session at about $6; cached, shorter turns cost far less.
+  // A new session starts a new count, so this does not bound spend across sessions.
   // PI_QUOTA_FALLBACK_MAX_REQUESTS changes the cap; 0 turns the fallback off.
   const configured = process.env.PI_QUOTA_FALLBACK_MAX_REQUESTS?.trim();
   const maxPaid = configured && /^\d+$/.test(configured) ? Number(configured) : 200;

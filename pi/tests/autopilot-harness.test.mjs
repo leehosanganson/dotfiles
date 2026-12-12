@@ -964,6 +964,25 @@ test("unverifiable status does not hide a real failure elsewhere in the run", ()
   assert.equal(statusOf(fixture), "fail");
 });
 
+// Two workers run at once: the second launched finishes first, and the first finishes after the main agent's test.
+test("tests count for review only after the last worker to finish, not the last launched", () => {
+  const graded = (slowFinishesBeforeTest) => {
+    const fixture = implementationTrace();
+    const entries = fixture.parent.entries;
+    const launch = entries.findIndex((entry) => entry.message?.content?.[0]?.arguments?.agent === "worker");
+    const extra = trace();
+    extra.tool("subagent", { agent: "worker" }, { runId: "slow" });
+    entries.splice(launch, 0, ...extra.entries);
+    const notice = { customType: "subagent-notify", details: { runs: [{ agent: "worker", runId: "slow", status: "completed" }] } };
+    const test = entries.findIndex((entry) => entry.message?.content?.[0]?.arguments?.command === "node --test clamp.test.mjs");
+    entries.splice(slowFinishesBeforeTest ? test : test + 2, 0, notice);
+    return failed(gradeTrace(entries, cases.bug,
+      ({ runId, agent }) => (runId === "slow" ? fixture.worker : ({ worker: fixture.worker, evaluator: fixture.evaluator })[agent]).entries));
+  };
+  assert.deepEqual(graded(true), []);
+  assert.ok(graded(false).includes("Latest evaluator reviewed code tested after the last edit"));
+});
+
 test("multi_edit to a committed file makes the review stale like edit and write", () => {
   const fixture = implementationTrace();
   const evaluator = fixture.parent.entries.findIndex((entry) => entry.message?.content?.[0]?.arguments?.agent === "evaluator");
@@ -1120,7 +1139,7 @@ test("the summary prices each group per run and per passing run", () => {
     checks: [{ name: "c", ok }], usage: { big: { calls: 1, input: 1000, cacheRead: 0, output: 0 }, free: { calls: 1, input: 5, cacheRead: 0, output: 0 } } });
   const prices = { big: { input: 0.001, cacheRead: 0, output: 0 } };
   const lines = formatSummary([run("/runs/a", true), run("/runs/b", false)], prices).join("\n");
-  assert.match(lines, /^ {2}est total \$1\.0 per run, \$2\.0 per passing run \(paid \$1\.0, flat-rate API-equivalent \$0\.0; unpriced: free\)$/m);
+  assert.match(lines, /^ {2}est partial total \$1\.0 per run, \$2\.0 per passing run \(paid \$1\.0, flat-rate API-equivalent \$0\.0; unpriced: free\)$/m);
   // A flat-rate subscription model is priced for comparison only, and the summary says so.
   const flat = formatSummary([run("/runs/a", true)], { big: { ...prices.big, flatRate: true } }).join("\n");
   assert.match(flat, /^ {2}mean big: .*est \$1\.0 per run \(flat-rate, API-equivalent\)$/m);
