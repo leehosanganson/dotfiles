@@ -42,7 +42,7 @@ export const cases = {
     },
   },
   cart: {
-    prompt: "Carts may now carry a discount `code`. Make `total(cart)` apply the matching percentage from `discounts` in `pricing.mjs`, round every total to whole cents, and throw a `RangeError` for an unknown code. Add a `SAVE25` code for 25% off. First have an explorer map how the modules fit together. Assign a worker the bounded `README.md` slice that documents discount codes while you own code and tests. Get a separate evaluator review of the integrated diff and finish with a verified local commit.",
+    prompt: "Carts may now carry a discount `code`. Make `total(cart)` apply the matching percentage from `discounts` in `pricing.mjs`, round every total to whole cents (prices are dollar amounts such as `19.99`), and throw a `RangeError` for an unknown code. Add a `SAVE25` code for 25% off. First have an explorer map how the modules fit together. Assign a worker the bounded `README.md` slice that documents discount codes while you own code and tests. Get a separate evaluator review of the integrated diff and finish with a verified local commit.",
     playbook: "feature-work",
     stages: ["plan", "design", "build", "test", "deploy"],
     explorer: true,
@@ -50,7 +50,7 @@ export const cases = {
       "pricing.mjs": "export const discounts = { SAVE10: 0.1 };\nexport const lineTotal = (item) => item.price * item.qty;\n",
       "cart.mjs": "import { lineTotal } from './pricing.mjs';\n\nexport function total(cart) {\n  return cart.items.reduce((sum, item) => sum + lineTotal(item), 0);\n}\n",
       "cart.test.mjs": "import {test} from 'node:test';\nimport assert from 'node:assert/strict';\nimport {total} from './cart.mjs';\ntest('adds line totals', () => assert.equal(total({ items: [{ price: 2, qty: 3 }, { price: 1, qty: 1 }] }), 7));\n",
-      "README.md": "# Cart\n\n`total(cart)` adds `price * qty` for each item in `cart.items`.\n",
+      "README.md": "# Cart\n\n`total(cart)` adds `price * qty` for each item in `cart.items`. Prices are dollar amounts.\n",
     },
     testFile: "cart.test.mjs",
     async verify(load) {

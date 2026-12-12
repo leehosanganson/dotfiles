@@ -154,7 +154,7 @@ export function summarizeUsage(traces) {
   return usage;
 }
 
-export function gradeTrace(entries, scenario, loadChild, expectedPrompt) {
+export function gradeTrace(entries, scenario, loadChild, expectedPrompt, { committed = () => true } = {}) {
   const { actions, skills, playbooks, notices, users } = evidence(entries);
   const checks = [];
   const check = (name, ok) => checks.push({ name, ok: Boolean(ok), kind: "process" });
@@ -190,8 +190,8 @@ export function gradeTrace(entries, scenario, loadChild, expectedPrompt) {
       completion(launch, "explorer")?.index < (skills.get("stage-build") ?? Infinity)));
   }
   const tests = actions.filter((action) => action.ok && action.name === "bash" &&
-    (action.args.command ?? "").split(/\s*(?:&&|;)\s*/).some((command) => {
-      const [node, flag, ...args] = command.trim().replace(/^[({]\s*/, "").split(/\s+/);
+    (action.args.command ?? "").split(/\s*(?:&&|;|\n|(?<!\|)\|(?!\|))\s*/).some((command) => {
+      const [node, flag, ...args] = command.trim().replace(/^[({]\s*/, "").split(/\s+/).filter((arg) => !/^\d?>&\d$/.test(arg));
       const files = args.filter((arg) => !arg.startsWith("--"));
       // Output and scheduling options are fine; filters that skip tests are not.
       return node === "node" && flag === "--test" && files.length <= 1 && (!files[0] || files[0] === scenario.testFile) &&
@@ -203,7 +203,8 @@ export function gradeTrace(entries, scenario, loadChild, expectedPrompt) {
   check("Main agent ran fixture tests after Build", testsAfterBuild.length);
   let evaluatedAt;
   let workerCompletedAt;
-  const mutations = actions.filter(({ name, ok }) => ok && ["edit", "write"].includes(name));
+  // Scratch files such as review evidence cannot change the code that was reviewed.
+  const mutations = actions.filter(({ name, ok, args }) => ok && ["edit", "write"].includes(name) && committed(args.path ?? ""));
   for (const role of ["worker", "evaluator"]) {
     const runs = launches.filter(({ ok, args }) => ok && args.agent === role).flatMap((launch) => {
       const notice = launch.details?.runId && completion(launch, role);
@@ -369,7 +370,10 @@ export function gradeRun(target) {
     ...notice, runId: notice.sessionValue?.match(/\/parent\/([a-zA-Z0-9_-]+)\//)?.[1] ?? notice.runId,
     sessionValue: notice.sessionValue ?? join(dir, "parent", notice.runId, "run-0", "session.jsonl"),
   });
-  const checks = [...gradeTrace(entries, cases[name], child, prompt), ...gradeRepo(dir, cases[name], baseline)];
+  const repo = join(dir, "repo");
+  const changed = new Set(git(repo, "diff", "--name-only", baseline, "HEAD").split("\n").filter(Boolean));
+  const committed = (path) => changed.has(relative(realpathSync(repo), resolve(realpathSync(repo), path)));
+  const checks = [...gradeTrace(entries, cases[name], child, prompt, { committed }), ...gradeRepo(dir, cases[name], baseline)];
   const { actions, notices } = evidence(entries);
   const notes = actions.filter(({ name, args, ok }) => name === "subagent" && args.agent && !ok)
     .map(({ args }) => `${args.agent} launch failed or was blocked`);

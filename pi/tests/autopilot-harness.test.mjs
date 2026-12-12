@@ -70,6 +70,30 @@ test("a test run redirected to a file counts only through its recorded receipt",
   assert.ok(graded(false).includes("Main agent ran fixture tests after Build"));
 });
 
+test("a test run piped through tee or head still counts when its counts are shown", () => {
+  for (const command of ["node --test | tee -a review.txt", "set -o pipefail; node --test 2>&1 | head -40"]) {
+    const fixture = implementationTrace();
+    const call = fixture.parent.entries.find((entry) => entry.message?.content?.[0]?.arguments?.command === "node --test clamp.test.mjs");
+    call.message.content[0].arguments = { command };
+    assert.deepEqual(failed(fixture.grade()), [], command);
+  }
+});
+
+test("only edits to committed files make a review stale", () => {
+  const graded = (path) => {
+    const fixture = implementationTrace();
+    const evaluator = fixture.parent.entries.findIndex((entry) => entry.message?.content?.[0]?.arguments?.agent === "evaluator");
+    const late = trace();
+    late.tool("write", { path });
+    fixture.parent.entries.splice(evaluator, 0, ...late.entries);
+    return failed(gradeTrace(fixture.parent.entries, cases.bug,
+      ({ agent }) => ({ worker: fixture.worker, evaluator: fixture.evaluator })[agent].entries, undefined,
+      { committed: (file) => ["clamp.mjs", "clamp.test.mjs"].includes(file) }));
+  };
+  assert.deepEqual(graded(".review-evidence.txt"), []);
+  assert.ok(graded("clamp.mjs").includes("Latest evaluator reviewed code tested after the last edit"));
+});
+
 test("evaluator approval and review freshness fail separately", () => {
   const fixture = implementationTrace();
   const commit = fixture.parent.entries.findIndex((entry) => entry.message?.content?.[0]?.arguments?.command === "git commit -m fix");
@@ -729,7 +753,7 @@ test("summary CLI skips run directories that never produced a session", (t) => {
   const broken = spawnSync(process.execPath, [new URL("./autopilot-harness.mjs", import.meta.url).pathname, "summary", dir],
     { encoding: "utf8", timeout: 15_000 });
   assert.equal(broken.status, 0, broken.stderr);
-  assert.match(broken.stdout, /^SKIP .*: cannot grade: git rev-parse failed/m);
+  assert.match(broken.stdout, /^SKIP .*: cannot grade: git [a-z-]+ failed/m);
 });
 
 test("check names use the right article for each role", () => {
