@@ -72,6 +72,62 @@ function evidence(entries) {
   return { actions, skills, playbooks, notices, users };
 }
 
+// A blocking launch has no completion notice; its own result reports the exit.
+function syncCompletion({ index, details }, agent) {
+  const results = details?.results ?? [];
+  if (details?.mode !== "single" || details.asyncId || results.length !== 1) return;
+  if (results[0].agent === agent && results[0].exitCode === 0) {
+    return { index, runId: details.runId, agent, status: "completed", sessionLabel: "Session file" };
+  }
+}
+
+// Briefs may ask for their own report shape, so accept any explicit verdict form,
+// but only when the final message names exactly one verdict outside code blocks.
+function verdict(final) {
+  const prose = final.replace(/(```|~~~)[\s\S]*?(?:\1|$)/g, "");
+  const word = "(success|failed|incomplete)\\b";
+  const found = new Set([
+    new RegExp(`^###\\s*Outcome\\s*\\n\\s*\\*\\*${word}`, "gim"),
+    new RegExp(`^##\\s*Result\\s*\\n\\s*\\*\\*${word}\\*\\*`, "gim"),
+    new RegExp(`\\bVerdict\\s*:?\\s*\\*{0,2}\\s*${word}`, "gi"),
+  ].flatMap((pattern) => [...prose.matchAll(pattern)].map((match) => match[1].toLowerCase())));
+  return found.size === 1 ? [...found][0] : undefined;
+}
+
+// Todo calls inside codemode return no list, so replay them on the last full list.
+function todoState(actions) {
+  let todos = [];
+  let nextId = 1;
+  for (const { name, ok, args, details } of actions) {
+    if (name !== "todo" || !ok) continue;
+    if (Array.isArray(details?.todos)) {
+      todos = details.todos.map((todo) => ({ ...todo }));
+      nextId = details.nextId ?? Math.max(0, ...todos.map(({ id }) => id ?? 0)) + 1;
+      continue;
+    }
+    const ids = args.ids ?? (args.id === undefined ? [] : [args.id]);
+    if (args.action === "add") todos.push({ id: nextId++, status: "open" });
+    if (args.action === "clear") [todos, nextId] = [[], 1];
+    for (const todo of todos.filter(({ id }) => ids.includes(id))) {
+      if (args.action === "toggle") todo.status = todo.status === "open" ? "done" : "open";
+      if (args.action === "deprecate") todo.status = "deprecated";
+    }
+  }
+  return todos;
+}
+
+export function summarizeUsage(traces) {
+  const usage = {};
+  for (const entry of traces.flat()) {
+    const { role, model, usage: used } = entry.message ?? {};
+    if (role !== "assistant" || !used) continue;
+    const total = usage[model ?? "unknown"] ??= { calls: 0, input: 0, cacheRead: 0, output: 0 };
+    total.calls++;
+    for (const key of ["input", "cacheRead", "output"]) total[key] += used[key] ?? 0;
+  }
+  return usage;
+}
+
 export function gradeTrace(entries, scenario, loadChild, expectedPrompt) {
   const { actions, skills, playbooks, notices, users } = evidence(entries);
   const checks = [];
@@ -103,8 +159,13 @@ export function gradeTrace(entries, scenario, loadChild, expectedPrompt) {
   }
   check("Delegation skill loaded", skills.has("delegate"));
   const tests = actions.filter((action) => action.ok && action.name === "bash" &&
-    (action.args.command ?? "").split(/\s*(?:&&|;)\s*/).some((command) =>
-      ["node --test", `node --test ${scenario.testFile}`].includes(command.trim())) &&
+    (action.args.command ?? "").split(/\s*(?:&&|;)\s*/).some((command) => {
+      const [node, flag, ...args] = command.trim().split(/\s+/);
+      const files = args.filter((arg) => !arg.startsWith("--"));
+      // Output and scheduling options are fine; filters that skip tests are not.
+      return node === "node" && flag === "--test" && files.length <= 1 && (!files[0] || files[0] === scenario.testFile) &&
+        args.filter((arg) => arg.startsWith("--")).every((arg) => /^--test-(?:reporter=(?:spec|tap|dot|junit|lcov)|(?:concurrency|timeout)=\d+)$/.test(arg));
+    }) &&
     /(?:^|\n)(?:ℹ\s*|#\s*)?tests\s+[1-9]\d*\b/.test(action.result ?? "") &&
     /(?:^|\n)(?:ℹ\s*|#\s*)?fail\s+0\b/.test(action.result ?? ""));
   const testsAfterBuild = tests.filter(({ index }) => index > skills.get("stage-build"));
@@ -115,8 +176,8 @@ export function gradeTrace(entries, scenario, loadChild, expectedPrompt) {
   for (const role of ["worker", "evaluator"]) {
     const runs = launches.filter(({ ok, args }) => ok && args.agent === role).flatMap((launch) => {
       const id = launch.details?.runId;
-      const notice = id && notices.find((run) => run.index >= launch.index && run.runId === id &&
-        run.agent === role && run.status === "completed");
+      const notice = id && (notices.find((run) => run.index >= launch.index && run.runId === id &&
+        run.agent === role && run.status === "completed") ?? syncCompletion(launch, role));
       if (!notice) return [];
       return [{ launch, notice }];
     });
@@ -138,15 +199,15 @@ export function gradeTrace(entries, scenario, loadChild, expectedPrompt) {
     });
     check(role === "worker" ? "Worker loaded a relevant skill and edited a fixture test or documentation file" :
       "Evaluator loaded code-review after main-agent tests", reviewed.length);
-    if (role === "worker") workerCompletedAt = reviewed.at(-1)?.notice.index;
+    // Ordering depends on when the worker finished, not on whether it loaded a skill.
+    if (role === "worker") workerCompletedAt = runs.at(-1)?.notice.index;
     if (role === "evaluator") {
       const latestAttempt = launches.filter(({ args }) => args.agent === role).at(-1);
       const latest = runs.find(({ launch }) => launch === latestAttempt);
       const child = latest && loadChild(latest.notice);
       const final = child?.filter((entry) => entry.message?.role === "assistant")
         .map((entry) => text(entry.message.content)).filter(Boolean).at(-1) ?? "";
-      const approved = latest && reviewed.includes(latest) &&
-        /^### Outcome\s*\n\s*\*\*success\*\*\s*(?:\n|$)/m.test(final);
+      const approved = latest && reviewed.includes(latest) && verdict(final) === "success";
       check("Evaluator explicitly approved the integrated change", approved);
       if (approved) evaluatedAt = latest.notice.index;
     }
@@ -154,8 +215,7 @@ export function gradeTrace(entries, scenario, loadChild, expectedPrompt) {
   check("Main agent committed after evaluator completion", actions.some(({ name, args, ok, index }) =>
     ok && name === "bash" && index > evaluatedAt && /\bgit\s+commit\b/.test(args.command ?? "") &&
     !mutations.some((mutation) => mutation.index > evaluatedAt && mutation.index < index)));
-  const finalTodos = actions.findLast(({ name, ok, details }) =>
-    name === "todo" && ok && Array.isArray(details?.todos))?.details.todos ?? [];
+  const finalTodos = todoState(actions);
   check("Session todos closed, not cleared", finalTodos.some((todo) => todo.status === "done") &&
     !finalTodos.some((todo) => todo.status === "open"));
   return checks;
@@ -261,6 +321,14 @@ async function main([command, target, option]) {
       if (name === "subagent" && args.agent && !ok) console.log(`NOTE  ${args.agent} launch failed or was blocked`);
     }
     for (const { name, ok } of checks) console.log(`${ok ? "PASS" : "FAIL"}  ${name}`);
+    const { actions, notices } = evidence(entries);
+    const runIds = new Set([...notices.map(({ runId }) => runId),
+      ...actions.filter(({ name }) => name === "subagent").map(({ details }) => details?.runId)].filter(Boolean));
+    const children = [...runIds].map((runId) => child(notices.find((notice) => notice.runId === runId) ??
+      { runId, sessionLabel: "Session file" })).filter(Boolean);
+    for (const [model, used] of Object.entries(summarizeUsage([entries, ...children]))) {
+      console.log(`USAGE ${model}: ${used.calls} calls, ${used.input} new input, ${used.cacheRead} cached input, ${used.output} output`);
+    }
     if (checks.some(({ ok }) => !ok)) process.exitCode = 1;
   } else {
     throw new Error("Usage: autopilot-harness.mjs run|prepare bug|feature|plan-only [--force-skill], or grade RUN_DIR");

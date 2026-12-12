@@ -4,7 +4,7 @@ import { mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "nod
 import { join } from "node:path";
 import { test } from "node:test";
 import { cases } from "./autopilot-cases.mjs";
-import { gradeRepo, gradeTrace, loadChildTrace, prepare, readTrace } from "./autopilot-harness.mjs";
+import { gradeRepo, gradeTrace, loadChildTrace, prepare, readTrace, summarizeUsage } from "./autopilot-harness.mjs";
 
 function trace() {
   const entries = [];
@@ -329,4 +329,94 @@ test("grades only the active branch and detects a plan that changed files", (t) 
   assert.deepEqual(failed(gradeRepo(dir, cases["plan-only"], baseline)), []);
   writeFileSync(join(dir, "repo", "stats.mjs"), "// unexpected edit\n");
   assert.deepEqual(failed(gradeRepo(dir, cases["plan-only"], baseline)), ["Plan left the repository unchanged"]);
+});
+
+test("a synchronous subagent result counts as completion only when it exited cleanly", () => {
+  const fixture = implementationTrace();
+  const notice = fixture.parent.entries.findIndex((e) => e.details?.runs?.[0]?.agent === "worker");
+  fixture.parent.entries.splice(notice, 1);
+  const call = fixture.parent.entries.find((e) => e.message?.content?.[0]?.arguments?.agent === "worker");
+  const result = fixture.parent.entries.find((e) => e.message?.toolCallId === call.message.content[0].id);
+  result.message.details = { mode: "single", runId: "worker", results: [{ agent: "worker", exitCode: 0 }] };
+  assert.deepEqual(failed(fixture.grade()), []);
+  result.message.details.results[0].exitCode = 1;
+  assert.ok(failed(fixture.grade()).includes("Started and completed a worker"));
+});
+
+test("a worker that skipped its skill fails only the worker skill check", () => {
+  const fixture = implementationTrace();
+  fixture.worker.entries.splice(0, 2);
+  assert.deepEqual(failed(fixture.grade()), [
+    "Worker loaded a relevant skill and edited a fixture test or documentation file",
+  ]);
+});
+
+test("accepts one explicit evaluator verdict in the outcome, result, or verdict form", () => {
+  const verdictCheck = (text) => {
+    const fixture = implementationTrace();
+    fixture.evaluator.entries.at(-1).message.content[0].text = text;
+    return !failed(fixture.grade()).includes("Evaluator explicitly approved the integrated change");
+  };
+  for (const text of [
+    "### Outcome\n**success**",
+    "## Result\n\n**success** — No actionable findings.",
+    "## Result\nDone.\n\n## Risks\nNone.\n\n**Verdict: success**",
+    "Verdict: success",
+  ]) assert.equal(verdictCheck(text), true, text);
+  for (const text of [
+    "## Result\nDone.",
+    "### Outcome\n**success**\n\n**Verdict: incomplete**",
+    "## Result\n**success**\n\nVerdict: failed",
+    "```acceptance-report\n{\"manualNotes\": \"Verdict: success\"}\n```",
+    "~~~\nVerdict: success\n~~~",
+    "## Result\nSuccess criteria met for 3 of 5 items.",
+  ]) assert.equal(verdictCheck(text), false, text);
+});
+
+test("todo changes made inside codemode update the final todo state", () => {
+  const fixture = implementationTrace();
+  fixture.parent.entries.at(-1).message.details = { todos: [{ id: 1, status: "done" }, { id: 2, status: "open" }], nextId: 3 };
+  const closing = trace();
+  closing.tool("codemode", { code: "fixture" });
+  closing.entries.at(-1).message.nestedCalls = { calls: [
+    { name: "todo", status: "ok", arguments: { action: "toggle", id: 2 } },
+  ], complete: true };
+  fixture.parent.entries.push(...closing.entries);
+  assert.deepEqual(failed(fixture.grade()), []);
+  closing.entries.at(-1).message.nestedCalls.calls[0].status = "error";
+  assert.ok(failed(fixture.grade()).includes("Session todos closed, not cleared"));
+  closing.entries.at(-1).message.nestedCalls.calls = [
+    { name: "todo", status: "ok", arguments: { action: "toggle", ids: [2] } },
+    { name: "todo", status: "ok", arguments: { action: "add", text: "follow-up" } },
+  ];
+  assert.ok(failed(fixture.grade()).includes("Session todos closed, not cleared"));
+});
+
+test("sums assistant token usage per model across the parent and child traces", () => {
+  const message = (model, input, cacheRead, output) => ({ type: "message", message: {
+    role: "assistant", model, usage: { input, cacheRead, output, cacheWrite: 0, cost: { total: 0 } }, content: [],
+  } });
+  const usage = summarizeUsage([
+    [message("astra", 100, 50, 10), message("astra", 20, 80, 5), { type: "message", message: { role: "user", content: "x" } }],
+    [message("luna", 7, 3, 1)],
+  ]);
+  assert.deepEqual(usage, {
+    astra: { calls: 2, input: 120, cacheRead: 130, output: 15 },
+    luna: { calls: 1, input: 7, cacheRead: 3, output: 1 },
+  });
+});
+
+test("fixture test runs may add node test options but not other test files", () => {
+  const testsCheck = (command) => {
+    const fixture = implementationTrace();
+    const result = fixture.parent.entries.find((e) => e.message?.role === "toolResult" && e.message.content === "tests 3\npass 3\nfail 0");
+    fixture.parent.entries.find((e) => e.message?.content?.[0]?.id === result.message.toolCallId).message.content[0].arguments.command = command;
+    return !failed(fixture.grade()).includes("Main agent ran fixture tests after Build");
+  };
+  for (const command of ["node --test --test-reporter=spec", "node --test --test-reporter=spec clamp.test.mjs", "git diff && node --test --test-concurrency=1"]) {
+    assert.equal(testsCheck(command), true, command);
+  }
+  for (const command of ["node --test --test-reporter=spec unrelated.test.mjs", "node --test --test-reporter=spec || true", "node --test --test-name-pattern=nonzero", "node --test --test-reporter=./fake.mjs"]) {
+    assert.equal(testsCheck(command), false, command);
+  }
 });
