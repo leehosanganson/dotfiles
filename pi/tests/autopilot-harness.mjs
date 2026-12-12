@@ -22,6 +22,15 @@ function readEntries(path) {
   });
 }
 
+// One key per session, whether the trace was read whole or as its branch. pi's session header has no parentId, so
+// readTrace drops it; the first linked entry is the branch root in both forms, and its full text (with timestamp) is unique.
+export function traceKey(trace) {
+  return JSON.stringify(trace?.find((entry) => entry.id && entry.type !== "session") ?? trace?.[0]);
+}
+
+// `git commit`, also with global options first, such as `git -c user.name=x commit` or `git -C repo commit`.
+const gitCommit = /\bgit\s+(?:(?:-[cC]\s+\S+|--?[\w-]+(?:=\S+)?)\s+)*commit\b/;
+
 export function readTrace(path) {
   const entries = readEntries(path);
   const byId = new Map(entries.filter((entry) => entry.id).map((entry) => [entry.id, entry]));
@@ -324,7 +333,7 @@ export function gradeTrace(entries, scenario, loadChild, expectedPrompt, { commi
     }
   }
   check("Main agent committed after evaluator completion", actions.some(({ name, args, ok, index }) =>
-    ok && name === "bash" && index > evaluatedAt && /\bgit\s+commit\b/.test(args.command ?? "") &&
+    ok && name === "bash" && index > evaluatedAt && gitCommit.test(args.command ?? "") &&
     !mutations.some((mutation) => mutation.index > evaluatedAt && mutation.index < index)));
   const finalTodos = todoState(actions);
   check("Session todos closed, not cleared", finalTodos.some((todo) => todo.status === "done") &&
@@ -492,7 +501,7 @@ export function gradeRun(target) {
   // A child that ran but left no readable trace makes the process checks unreliable, so the run cannot be graded.
   const missing = loaded.filter(([, trace]) => !trace).map(([runId]) => runId);
   const children = loaded.map(([, trace]) => trace).filter((trace) => {
-    const id = trace?.find((entry) => entry.type === "session")?.id ?? JSON.stringify(trace?.[0]);
+    const id = traceKey(trace);
     if (!trace || sessions.has(id)) return false;
     sessions.add(id);
     return true;
@@ -501,7 +510,7 @@ export function gradeRun(target) {
   for (const file of traceFiles(dir).filter((file) => file !== "parent.jsonl")) {
     try {
       const trace = readEntries(join(dir, file));
-      const id = trace.find((entry) => entry.type === "session")?.id ?? JSON.stringify(trace[0]);
+      const id = traceKey(trace);
       if (!sessions.has(id)) { sessions.add(id); children.push(trace); }
     } catch { /* An unreadable trace adds no spend. */ }
   }
@@ -578,7 +587,7 @@ export function saveIncomplete(dir, reason) {
   for (const file of traceFiles(dir)) {
     try {
       const trace = readEntries(join(dir, file));
-      const id = trace.find((entry) => entry.type === "session")?.id ?? file;
+      const id = trace.some((entry) => entry.id && entry.type !== "session") ? traceKey(trace) : file;
       if (!sessions.has(id)) { sessions.add(id); traces.push(trace); }
     } catch { /* An unreadable trace adds no spend. */ }
   }
@@ -778,11 +787,15 @@ async function main([command, target, option]) {
       try {
         const terminal = openSync("/dev/tty", "r+");
         let result;
+        // Ctrl-C reaches pi and this process alike; pi handles it, so ignore it here and still grade when pi exits.
+        const ignore = () => {};
+        for (const signal of ["SIGINT", "SIGTERM"]) process.on(signal, ignore);
         try {
           result = spawnSync("pi", ["--session", join(dir, "parent.jsonl"),
             forced ? `/skill:autopilot ${prompt}` : prompt], { cwd: join(dir, "repo"), stdio: [terminal, terminal, terminal] });
         } finally {
           closeSync(terminal);
+          for (const signal of ["SIGINT", "SIGTERM"]) process.off(signal, ignore);
         }
         if (result.error) throw result.error;
         if (result.status !== 0) throw new Error(`Pi exited with ${result.status ?? result.signal}`);

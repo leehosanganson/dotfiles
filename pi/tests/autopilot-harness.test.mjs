@@ -142,6 +142,15 @@ test("a resumed child session and its judge calls are counted once in usage", (t
   });
 });
 
+test("a commit with git global options before it counts as the commit", () => {
+  for (const command of ["git -c user.name=x -c user.email=x@y commit -m fix", "git -C . commit -m fix", "git --no-pager commit -m fix"]) {
+    const fixture = implementationTrace();
+    fixture.parent.entries.find((entry) => entry.message?.content?.[0]?.arguments?.command === "git commit -m fix")
+      .message.content[0].arguments.command = command;
+    assert.ok(!failed(fixture.grade()).includes("Main agent committed after evaluator completion"), command);
+  }
+});
+
 test("evaluator approval and review freshness fail separately", () => {
   const fixture = implementationTrace();
   const commit = fixture.parent.entries.findIndex((entry) => entry.message?.content?.[0]?.arguments?.command === "git commit -m fix");
@@ -1219,6 +1228,26 @@ test("a graded run counts every child trace in its folder once and records each 
   assert.deepEqual(grade.roles, { worker: ["luna"] });
   const line = formatSummary([{ ...grade, dir }]).join("\n");
   assert.match(line, /^ {4}models: worker luna$/m);
+});
+
+test("a child named by a launch and found again in its folder is counted once, with pi's real session header", (t) => {
+  const dir = prepare("plan-only");
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const { prompt } = JSON.parse(readFileSync(join(dir, "run.json"), "utf8"));
+  const parent = trace();
+  parent.message({ role: "user", content: prompt });
+  parent.tool("subagent", { agent: "worker" }, { runId: "w1" });
+  writeFileSync(join(dir, "parent.jsonl"), chain(parent.entries));
+  // pi writes the header unlinked, then a chain whose root has parentId null.
+  const assistant = (id, parentId) => JSON.stringify({ type: "message", id, parentId,
+    message: { role: "assistant", model: "luna", usage: { input: 7, cacheRead: 0, output: 1 }, content: [] } });
+  mkdirSync(join(dir, "parent", "w1", "run-0"), { recursive: true });
+  writeFileSync(join(dir, "parent", "w1", "run-0", "session.jsonl"), [
+    JSON.stringify({ type: "session", version: 3, id: "worker-session", cwd: dir }),
+    JSON.stringify({ type: "model_change", id: "m0", parentId: null, modelId: "luna" }),
+    assistant("a1", "m0"), assistant("a2", "a1"),
+  ].join("\n"));
+  assert.deepEqual(gradeRun(dir).usage, { luna: { calls: 2, input: 14, cacheRead: 0, output: 2 } });
 });
 
 test("runs from the same agent config group together across unrelated commits", () => {

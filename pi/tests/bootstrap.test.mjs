@@ -8,7 +8,7 @@ import { test } from "node:test";
 
 const source = new URL("../", import.meta.url).pathname;
 
-function fixture(t, { installed = false, updateInstalls = false } = {}) {
+function fixture(t, { installed = false, updateInstalls = false, extraEnv = {} } = {}) {
   const root = mkdtempSync(join(tmpdir(), "pi-bootstrap-"));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const checkout = join(root, "checkout");
@@ -35,7 +35,7 @@ esac
   chmodSync(pi, 0o755);
   const home = join(root, "home");
   mkdirSync(home);
-  const env = { PATH: process.env.PATH, HOME: home, PI_BIN: pi, LITELLM_API_KEY: "unused" };
+  const env = { PATH: process.env.PATH, HOME: home, PI_BIN: pi, LITELLM_API_KEY: "unused", ...extraEnv };
   const result = spawnSync("bash", [join(checkout, "pi/bootstrap.sh")], { encoding: "utf8", env });
   return { result, calls: existsSync(log) ? readFileSync(log, "utf8") : "" };
 }
@@ -52,6 +52,12 @@ test("bootstrap installs missing pinned packages", (t) => {
   assert.equal(result.status, 0, result.stdout + result.stderr);
   assert.match(calls, /^update --extensions$/m);
   assert.match(result.stdout, /^packages: 1 pinned package installed$/m);
+});
+
+test("bootstrap refuses a different PI_CODING_AGENT_DIR with a clear message", (t) => {
+  const { result } = fixture(t, { installed: true, extraEnv: { PI_CODING_AGENT_DIR: "/elsewhere/agent" } });
+  assert.notEqual(result.status, 0, result.stdout);
+  assert.match(result.stderr, /PI_CODING_AGENT_DIR=\/elsewhere\/agent is not supported; unset it/);
 });
 
 test("bootstrap fails when pinned packages are still missing", (t) => {

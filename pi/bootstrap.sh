@@ -28,6 +28,11 @@ else
   fail "pi not found (install pi-coding-agent 1.6.1 or set PI_BIN to its executable)"
 fi
 
+# The guard extensions and docs assume the agent directory is ~/.pi/agent, so a different one is not supported.
+if [[ -n "${PI_CODING_AGENT_DIR:-}" && "${PI_CODING_AGENT_DIR%/}" != "$pi_home/agent" ]]; then
+  fail "PI_CODING_AGENT_DIR=$PI_CODING_AGENT_DIR is not supported; unset it so pi uses $pi_home/agent"
+fi
+
 if [[ -L "$pi_home" && "$(cd "$pi_home" 2>/dev/null && pwd -P)" == "$pi_source" ]]; then
   echo "link: $pi_home already points at $pi_source"
 elif [[ -e "$pi_home" || -L "$pi_home" ]]; then
@@ -49,7 +54,7 @@ if (override && !plain(override)) console.log(`warning: LITELLM_BASE_URL is not 
 else console.log(override ? `endpoint: LITELLM_BASE_URL=${override} (used by pi and System One)` : `endpoint: ${main} (tracked default; set LITELLM_BASE_URL to use another LiteLLM host)`);
 ' "$pi_source/agent/models.json" "$pi_source/agent/pi-system-one.json" || true
 # Pinned packages (System One, pi-subagents, web tools) must be installed, or pi starts without them and only warns.
-agent_dir="${PI_CODING_AGENT_DIR:-$pi_home/agent}"
+agent_dir="$pi_home/agent"
 check_pins() { node "$checkout/pi/tests/package-pins.mjs" "$agent_dir/settings.json" "$agent_dir"; }
 if ! problems="$(check_pins)"; then
   echo "packages: not at their pins: ${problems//$'\n'/; }"
