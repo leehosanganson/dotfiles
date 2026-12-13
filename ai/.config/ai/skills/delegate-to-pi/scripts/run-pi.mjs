@@ -12,7 +12,8 @@ const USAGE = `usage: run-pi.mjs --cwd DIR --brief FILE [--model ID] [--thinking
 const PREAMBLE = [
   "You are a delegated worker started non-interactively by another agent. Nobody can answer questions:",
   "make reasonable assumptions within the brief and state them in your report.",
-  "Do the task directly; do not start a multi-stage workflow, launch subagents, or start another pi process.",
+  "Do the task directly: do not load workflow, stage, or delegation skills (such as autopilot or stage-*),",
+  "and do not launch subagents or start another pi process. The caller owns planning, review, and integration.",
   "Stay inside the brief's scope and this working directory. Do not push, publish, open pull requests, or deploy;",
   "commit locally only if the brief asks.",
   "Finish with a short report: files changed, how you verified the change (commands and their results),",
@@ -46,7 +47,7 @@ export function parseArgs(argv) {
 
 const git = (cwd, ...args) => {
   const result = spawnSync("git", args, { cwd, encoding: "utf8" });
-  return result.status === 0 ? result.stdout.trim() : undefined;
+  return result.status === 0 ? result.stdout.trimEnd() : undefined;
 };
 
 // Sums assistant usage per model and keeps the last answer and stop reason from pi's JSON event stream.

@@ -22,7 +22,8 @@ function redirectedOutput(command: string, cwd: string) {
 export default function (pi: ExtensionAPI) {
   let active = false;
   const loaded = new Set<string>();
-  const child = process.env.PI_SUBAGENT_CHILD === "1";
+  // Pi subagents and workers started by the delegate-to-pi skill are children: delivery alone does not activate checks.
+  const child = process.env.PI_SUBAGENT_CHILD === "1" || Number(process.env.PI_DELEGATE_DEPTH ?? 0) > 0;
   let recovery: { skill: string; tool: string } | undefined;
   const recoveredSkills = new Set<string>();
 

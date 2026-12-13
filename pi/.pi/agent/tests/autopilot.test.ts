@@ -62,6 +62,22 @@ test("delivery activates stage checks but read-only commands remain available", 
   assert.equal(h.call("bash", { command: "git push" }), undefined);
 });
 
+test("child and delegated worker sessions do not auto-activate on delivery", () => {
+  for (const env of [{ PI_SUBAGENT_CHILD: "1" }, { PI_DELEGATE_DEPTH: "1" }]) {
+    Object.assign(process.env, env);
+    try {
+      const h = harness();
+      h.start("Fix the bug and commit locally");
+      assert.equal(h.call("bash", { command: "git commit -m fix" }), undefined);
+      assert.equal(h.call("edit", { path: "a.mjs" }), undefined);
+      h.read("autopilot");
+      assert.equal(h.call("bash", { command: "git commit -m fix" })?.block, true, "explicitly loaded Autopilot still applies");
+    } finally {
+      for (const key of Object.keys(env)) delete process.env[key];
+    }
+  }
+});
+
 test("delegation and review require applicable guidance in an active workflow", () => {
   const h = harness();
   h.start("/skill:autopilot Fix");

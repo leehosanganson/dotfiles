@@ -95,6 +95,16 @@ test("nested delegation and dirty trees are refused before pi starts", () => {
   assert.equal(run(fixture, ["--read-only"]).status, 0, "read-only runs may start on a dirty tree");
 });
 
+test("the first uncommitted change keeps its porcelain status column", () => {
+  const fixture = setup();
+  writeFileSync(join(fixture.repo, "other.txt"), "one\n");
+  spawnSync("git", ["-C", fixture.repo, "add", "other.txt"]);
+  spawnSync("git", ["-C", fixture.repo, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "other"]);
+  writeFileSync(join(fixture.repo, "other.txt"), "two\n");
+  const result = run(fixture, ["--read-only"]);
+  assert.match(result.stdout, /uncommitted changes:\n {3}M other\.txt/);
+});
+
 test("bad usage exits 2 with the usage text", () => {
   const result = spawnSync(process.execPath, [script, "--cwd"], { encoding: "utf8" });
   assert.equal(result.status, 2);

@@ -20,7 +20,7 @@ Do not use when the task needs user decisions partway, when it cannot be checked
 - pi in print mode runs its tools, including shell commands, without asking. Give it a disposable checkout or a separate worktree for any task that writes, never the user's only working copy of unrelated work. The script refuses a dirty working tree unless `--allow-dirty` is passed.
 - Use `--read-only` for investigation; it limits pi to read, grep, find, and ls.
 - Do not put keys or secrets in the brief or on the command line. pi reads its own credentials.
-- One level only: the script refuses to run inside another delegated pi unless `--allow-delegation` is passed, and it removes pi's subagent tool unless that flag is set.
+- One level only: the script refuses to run inside another delegated pi unless `--allow-delegation` is passed, and it removes pi's subagent tool unless that flag is set. It marks the worker with `PI_DELEGATE_DEPTH`, which pi's workflow checks treat as a child session, so the caller keeps planning, review, and integration.
 - pi's final answer is a claim. Accept the work only after the caller runs the checks itself.
 
 ## Steps
