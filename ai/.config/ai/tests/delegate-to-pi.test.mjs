@@ -1,6 +1,6 @@
-import { test } from "node:test";
+import { after, test } from "node:test";
 import assert from "node:assert/strict";
-import { chmodSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { tmpdir } from "node:os";
@@ -30,8 +30,12 @@ exit ${exit}
   return bin;
 }
 
+const roots = [];
+after(() => { for (const root of roots) rmSync(root, { recursive: true, force: true }); });
+
 function setup(options) {
   const root = mkdtempSync(join(tmpdir(), "run-pi-"));
+  roots.push(root);
   const repo = join(root, "repo");
   spawnSync("git", ["init", "-q", repo]);
   writeFileSync(join(repo, "file.txt"), "broken\n");
@@ -42,7 +46,7 @@ function setup(options) {
 }
 
 const run = ({ repo, brief, bin }, args = [], env = {}) => spawnSync(process.execPath, [script, "--cwd", repo, "--brief", brief, ...args],
-  { encoding: "utf8", env: { ...process.env, PI_BIN: bin, PI_DELEGATE_DEPTH: "", ...env } });
+  { encoding: "utf8", env: { ...process.env, TMPDIR: dirname(brief), PI_BIN: bin, PI_DELEGATE_DEPTH: "", ...env } });
 
 test("a completed run reports usage, tools, the new commit, and the final answer", () => {
   const fixture = setup();
