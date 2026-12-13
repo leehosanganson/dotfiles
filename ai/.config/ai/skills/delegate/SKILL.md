@@ -53,3 +53,5 @@ Use the smallest useful delegation plan, but prefer useful parallel work over se
 ## Edge
 
 If no contributor mechanism is available, continue only work that does not depend on a required independent review and report the limitation. Optional tasks may fall back to the main agent; an unavailable required evaluator blocks publication and completion. Do not ask to replace a stage owner because the main agent already owns it.
+
+When the runtime has no contributor mechanism, or a bounded task should run on another model or quota in a fresh headless process, use `/delegate-to-pi` if pi is installed.
