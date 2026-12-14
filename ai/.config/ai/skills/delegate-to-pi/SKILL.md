@@ -28,7 +28,7 @@ Do not use when the task needs user decisions partway, when it cannot be checked
 1. Confirm pi is usable: `pi --version`, and `pi --list-models <name>` for the model you plan to use. If the binary is not on `PATH`, set `PI_BIN`.
 2. Isolate: for a writing task, create a worktree or scratch clone on a new branch, with a clean working tree.
 3. Write the brief to a file outside that checkout, so it does not show up as a change. Include the goal, exact scope and files, what not to touch, acceptance criteria, the command that verifies the result, and whether to commit locally.
-4. Pick the model: a small, cheap model for well-scoped mechanical work; the strongest model for subtle logic or design. Pass it with `--model` and, if needed, `--thinking`. Without `--model`, pi uses its configured default.
+4. Pick the model: omit `--model` so pi uses its configured default for any task that writes or needs judgment. Pass a smaller model with `--model` only for a `--read-only` lookup, where a wrong answer is cheap to catch. Add `--thinking` if needed.
 5. Run `node <this skill>/scripts/run-pi.mjs --cwd <checkout> --brief <file> [--model <id>] [--read-only] [--timeout-min N]`. For long tasks, run it in the background and wait for it to exit.
 6. Read the short report: status, models and token use, tools used, new commits, uncommitted changes, the log folder, and pi's final answer. Exit code 0 means pi completed, 1 failed, 124 timed out, 2 refused or bad usage.
 7. Verify in the checkout: review the diff, run the acceptance command, and check that nothing outside scope changed. On failure, either fix it yourself or send a narrower brief once; do not loop.
@@ -48,7 +48,7 @@ One task a capable engineer could finish in under an hour, with one clear check.
 
 ## Speed
 
-Short briefs with exact file names save the worker's search time. Use the small model by default for mechanical work and keep the caller's context lean by reading only the report, not the event log. Run independent briefs in parallel only in separate checkouts.
+Short briefs with exact file names save the worker's search time. Keep pi's default model for writing tasks, and keep the caller's context lean by reading only the report, not the event log. Run independent briefs in parallel only in separate checkouts.
 
 ## Edge
 
