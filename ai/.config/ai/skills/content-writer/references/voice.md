@@ -44,6 +44,19 @@ Descriptive and specific. Good: "Reviewing 800 dependency PRs with a local LLM o
 - End LinkedIn posts with a genuine question you would want answered, or a pointer to the full write-up.
 - Use 3 to 5 relevant Medium tags and at most 3 LinkedIn hashtags.
 
+## Visuals
+
+- A LinkedIn carousel or image set carries one message. Write that message as one sentence first, and cut any slide that does not support it. Aim for 3 to 5 slides: the hook, the how, the evidence (ideally one thing that worked next to one that did not), and the lesson with a question.
+- Use at most one named project or product example per carousel, and say what kind of thing it is ("the search database behind my bookmarks app"), because most readers will not know the name. Keep other examples and side findings for the Medium post.
+- Charts that are interesting but off the main message go in the Medium post as figures, not in the carousel.
+- Every number on a slide must trace to the evidence, like the text.
+
+## Share the idea, not the internals
+
+- Describe how something works in general terms a reader can reuse ("the PR description goes in as clearly marked untrusted text"), not the exact internal names: aliases, folder and file paths, marker strings, environment variable names, permission rules, or schedules.
+- Keep only the details that teach something or back up a claim, such as the model, its size, the hardware, and the measured numbers. Link the repository for anyone who wants the rest.
+- Never describe a security weakness that is not fixed yet. Say it generally ("tighten the agent's permissions") or fix it before publishing.
+
 ## Self-check before showing a draft
 
 1. Every number, version and result is in the evidence or the user's own words.

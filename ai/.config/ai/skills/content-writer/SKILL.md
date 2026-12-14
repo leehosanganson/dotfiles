@@ -29,6 +29,7 @@ Use to draft, revise, or publish a Medium article or LinkedIn post. Do not use f
 4. **Draft** both platform versions unless the user asks for one:
    - Medium (`Draft Blog`): about 800–1,500 words, matching the user's past posts; a descriptive title, a short intro from the real trigger, `###` headings, the how in order, what did not work, a plain verdict with limits, and what's next with a repository link. Add 3–5 tags.
    - LinkedIn (`Draft LinkedIn Post`): about 100–200 words in normal paragraphs; the first two lines say what the reader will learn and the concrete result; one link; one genuine question or pointer to the full post; at most 3 hashtags.
+   - Visuals (optional, or when the user asks): build images or a LinkedIn carousel from real evidence following the voice guide's Visuals section, save them in the vault's `attachments/` folder with their source, and embed them in the drafts.
      Keep the core idea consistent across both.
 5. **Self-check** with the checklist in the voice guide, and fix any failures before showing the draft.
 6. **Publish only after approval:**
