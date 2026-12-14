@@ -2,17 +2,26 @@
 name: delegate-to-pi
 description: >-
   Hand one bounded, verifiable task to a separate headless pi process from the
-  command line, then verify its result. Use when the work should run on another
-  model or quota, in a fresh context, or in a sandbox or CLI without a UI. Not
-  for tasks that need the user mid-way, work the current runtime's own subagents
-  already handle, or tasks without a check the caller can run afterwards.
+  command line, then verify its result. Use for large mechanical edits on a
+  cheaper budget, work near the caller's quota limit, a second-opinion review
+  from another model family, or callers with only a shell (scripts, scheduled
+  jobs, CI). Not for one-line edits, tasks that need the user mid-way, work the
+  current runtime's own subagents already handle, or tasks without a check the
+  caller can run afterwards.
 ---
 
 ## When
 
-Use when a task is bounded, has a check the caller can run afterwards (tests, a diff to read, a file to inspect), and one of these holds: it should run on a different or cheaper model or quota than the caller's, it needs a fresh context without the caller's history, or the caller is a script, CI job, or sandbox with only a shell. Typical tasks: a scoped bug fix with tests, a documentation update, a read-only investigation that returns a short answer.
+Use when a task is bounded, has a check the caller can run afterwards (tests, a diff to read, a file to inspect), and pi gives something the caller's own subagents do not: a separate budget or quota, a different model family, a way to run without an interactive agent, or a side-by-side model comparison. Good fits, strongest first:
 
-Do not use when the task needs user decisions partway, when it cannot be checked independently, when the caller's own subagent dispatch already gives the same model and isolation (inside pi, prefer its native subagents), or when pi or its model gateway is not available (check first).
+- **Large mechanical change on a cheaper budget.** A rename across many files, docs updated after a config change, tests added to an existing module. Pays off when the caller's writing tier costs more per token than pi's model, or pi runs on a flat-rate plan. Independent briefs can run in parallel in separate checkouts.
+- **The caller's quota or rate limit is close.** Hand the remaining bounded fixes to pi while the caller keeps planning, reviewing, and integrating.
+- **Second opinion from another model family.** A `--read-only` review of a risky diff, the independent trail review in `/show-me-your-work`, or a blinded judge in `Playbook: eval`, when pi's model differs from the one that did the work. Same-family reviewers share blind spots. Findings are claims to check, not verdicts.
+- **No interactive agent available.** Scripts, scheduled jobs, git hooks, and CI with only a shell. The exit code, short report, and on-disk logs fit automation and later audit.
+- **Cheap read-only lookup.** "Where is X set and what reads it?" on a smaller model with `--read-only`, when the caller can confirm the answer in one or two reads.
+- **Model comparison.** The same brief on two models, compared by pass rate, time, and tokens from the reports.
+
+Do not use when the caller's own subagents give the same model, budget, and isolation (inside pi, use its native subagents); for a one-line edit, where the brief costs more than the work; when the task needs user decisions partway, the caller's conversation, or tools only the caller has; when the data should not reach pi's model provider; when the result cannot be checked independently; or when pi or its model gateway is not available (check first).
 
 ## Strict
 
