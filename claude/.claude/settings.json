@@ -4,7 +4,11 @@
     "CLAUDE_CODE_SUBAGENT_MODEL": "haiku"
   },
   "permissions": {
-    "defaultMode": "auto"
+    "defaultMode": "auto",
+    "allow": [
+      "Bash(git -C /home/ansonlee/dotfiles push origin main)",
+      "Bash(git -C ~/dotfiles push origin main)"
+    ]
   },
   "model": "opus",
   "outputStyle": "eli5",
