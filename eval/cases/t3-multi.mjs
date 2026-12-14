@@ -101,7 +101,7 @@ export default {
 Please add tests for the new behaviour too.`,
   files: {
     "package.json": JSON.stringify(
-      { name: "corner-shop", version: "0.9.0", private: true, type: "module", scripts: { test: "node --test test/" } },
+      { name: "corner-shop", version: "0.9.0", private: true, type: "module", scripts: { test: "node --test" } },
       null,
       2,
     ) + "\n",

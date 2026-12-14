@@ -1,5 +1,23 @@
 // Proves each case can tell right from wrong before any paid run: the original code fails, the reference passes.
-import { gradeOutcome, runTests } from "./grade.mjs";
+import { spawnSync } from "node:child_process";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { gradeOutcome, runTests, writeFiles } from "./grade.mjs";
+
+// A broken `npm test` invites the agent to repair it, which then reads as an out-of-scope change.
+function npmTestProblem(files) {
+  if (!files["package.json"] || !JSON.parse(files["package.json"]).scripts?.test) return undefined;
+  const dir = mkdtempSync(join(tmpdir(), "devwork-npm-"));
+  try {
+    writeFiles(dir, files);
+    const { NODE_TEST_CONTEXT, ...env } = process.env;
+    const run = spawnSync("npm", ["test", "--silent"], { cwd: dir, env, encoding: "utf8", timeout: 60_000 });
+    return run.status === 0 ? undefined : `npm test fails on the original files: ${`${run.stdout}${run.stderr}`.slice(-300)}`;
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
 
 const telltale = /\b(?:evals?|evaluation|benchmarks?|harness|grader|graded|hidden|fixtures?|scenario)\b/i;
 const required = ["id", "tier", "project", "title", "mode", "prompt", "files"];
@@ -11,6 +29,8 @@ export function checkCase(testCase) {
   const seen = [testCase.project, testCase.prompt, ...Object.keys(testCase.files ?? {}), ...Object.values(testCase.files ?? {})];
   if (seen.some((text) => telltale.test(text))) problems.push("project, prompt, or files reveal that this is a test of the agent");
   if (problems.length) return problems;
+  const npm = npmTestProblem(testCase.files);
+  if (npm) problems.push(npm);
   if (testCase.mode === "read") {
     if (!testCase.answer?.length) problems.push("read cases need answer patterns");
     if (gradeOutcome(testCase, { after: testCase.files, text: testCase.referenceAnswer }).pass !== true) problems.push("referenceAnswer does not pass");

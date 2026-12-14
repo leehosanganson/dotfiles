@@ -118,6 +118,8 @@ test("a pi run counts parent subagent launches and usage from every session once
     assistant([{ type: "toolCall", id: "1", name: "read", arguments: { path: "/x/skills/autopilot/SKILL.md" } }], { input: 10, output: 1 }),
     assistant([{ type: "toolCall", id: "2", name: "subagent", arguments: { agent: "explorer" } },
       { type: "toolCall", id: "3", name: "subagent", arguments: { tasks: [{ agent: "worker" }, { agent: "worker" }] } }], { input: 20, cacheRead: 5, output: 2 }),
+    { type: "message", message: { role: "toolResult", toolName: "codemode", nestedCalls: { calls: [
+      { name: "read", arguments: { path: "/x/skills/tdd/SKILL.md" } }, { name: "subagent", arguments: { agent: "evaluator" } }] } } },
     assistant([{ type: "text", text: "All done." }], { input: 1, cacheWrite: 4, output: 3 }),
   ]));
   mkdirSync(join(dir, "parent", "run-a"), { recursive: true });
@@ -128,8 +130,9 @@ test("a pi run counts parent subagent launches and usage from every session once
   const run = readPiRun(dir, summarizeUsage);
   assert.equal(run.sessionId, "p1");
   assert.equal(run.finalText, "All done.");
-  assert.deepEqual(run.subagents, ["explorer", "worker", "worker"]);
-  assert.deepEqual(run.skills, ["autopilot"]);
+  assert.equal(run.stopReason, undefined);
+  assert.deepEqual(run.subagents, ["explorer", "worker", "worker", "evaluator"]);
+  assert.deepEqual(run.skills, ["autopilot", "tdd"]);
   assert.deepEqual(run.usage.m, { calls: 4, input: 135, cacheRead: 5, output: 16 });
   assert.deepEqual(priceUsage(run.usage, { m: { input: 1, cacheRead: 0, output: 10, flatRate: true } }), { costUsd: 295, flatRateUsd: 295 });
 });
@@ -181,4 +184,16 @@ test("with several changes, each one needs a test that catches it", async () => 
   assert.equal(graded.hidden.ok, true);
   assert.equal(graded.newTestCatches, false);
   assert.equal(graded.pass, false);
+});
+
+test("a pi run that ends on a model error is reported as stopped by that error", () => {
+  const dir = mkdtempSync(join(tmpdir(), "devwork-pi-"));
+  roots.push(dir);
+  writeFileSync(join(dir, "parent.jsonl"), [{ type: "session", id: "p" },
+    { type: "message", message: { role: "assistant", model: "m", content: [{ type: "text", text: "Working on it." }], usage: { input: 1, output: 1 } } },
+    { type: "message", message: { role: "assistant", model: "m", content: [], stopReason: "error", errorMessage: "502 Bad Gateway" } },
+  ].map((e) => JSON.stringify(e)).join("\n"));
+  const run = readPiRun(dir, () => ({}));
+  assert.equal(run.stopReason, "error");
+  assert.equal(run.stopError, "502 Bad Gateway");
 });

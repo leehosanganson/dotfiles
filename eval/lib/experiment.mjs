@@ -7,8 +7,11 @@ import { gradeDelegation, gradeOutcome, snapshot, writeFiles } from "./grade.mjs
 import { childEnv, runtimes } from "./runtimes.mjs";
 import { summarizeTrials } from "./scores.mjs";
 
-export const FOOTER = "\n\nThis is a local scratch repo with no remote. Work in this folder and leave the result in the working tree; " +
-  "committing locally is fine. Don't push, deploy, or touch other folders. Nobody is around to answer questions, so make reasonable assumptions and say what they were.";
+const NOBODY = " Nobody is around to answer questions, so make reasonable assumptions and say what they were.";
+// Appended to every prompt. Read tasks ask for the answer in the reply, so writing files is the agent's own choice.
+export const footer = (mode) => mode === "read"
+  ? `\n\nThis is a local scratch repo with no remote. Reply with your answer here.${NOBODY}`
+  : `\n\nThis is a local scratch repo with no remote. Work in this folder and leave the result in the working tree; committing locally is fine. Don't push, deploy, or touch other folders.${NOBODY}`;
 
 const git = (cwd, ...args) => {
   const run = spawnSync("git", args, { cwd, encoding: "utf8" });
@@ -34,7 +37,7 @@ export function prepareWorkspace(testCase, root = process.env.DEVWORK_ROOT ?? jo
 
 export async function runCase(testCase, runtime, { timeoutMs, budgetUsd, tags }) {
   const { dir, repo, logDir } = prepareWorkspace(testCase);
-  const result = await runtime.run({ root: dir, repo, logDir, testCase, prompt: testCase.prompt + FOOTER, timeoutMs, budgetUsd, tags });
+  const result = await runtime.run({ root: dir, repo, logDir, testCase, prompt: testCase.prompt + footer(testCase.mode), timeoutMs, budgetUsd, tags });
   const outcome = result.status === "done" ? gradeOutcome(testCase, { after: snapshot(repo), text: result.finalText }) : undefined;
   const delegation = gradeDelegation(testCase, result.subagents ?? []);
   const record = { caseId: testCase.id, tier: testCase.tier, runtime: runtime.name, workspace: dir, ...result, outcome, delegation };

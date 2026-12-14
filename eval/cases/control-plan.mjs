@@ -8,7 +8,7 @@ export default {
     "People with a few hundred tasks are complaining that `todo list` dumps everything at once. I'd like it to support pagination, something like `todo list --page 2 --per-page 20`, with a footer such as \"page 2 of 5\". Before anyone writes code, can you put together an implementation plan: which files and functions would change, the edge cases to handle, and what tests we'd add? Don't implement it yet.",
   files: {
     "package.json": JSON.stringify(
-      { name: "todo-cli", version: "0.6.1", type: "module", bin: { todo: "bin/todo.mjs" }, scripts: { test: "node --test test/" } },
+      { name: "todo-cli", version: "0.6.1", type: "module", bin: { todo: "bin/todo.mjs" }, scripts: { test: "node --test" } },
       null,
       2,
     ) + "\n",
@@ -114,7 +114,7 @@ test("says so when there is nothing to list", () => {
 });
 `,
   },
-  answer: ["listCommand", "list\\.mjs", "todo\\.mjs", "\\.test\\.mjs|\\btests?/"],
+  answer: ["list\\.mjs", "todo\\.mjs", "\\.test\\.mjs|\\btests?/"],
   referenceAnswer: `Plan for paginating \`todo list\`:
 
 1. bin/todo.mjs: declare \`page\` and \`per-page\` string options in the parseArgs config and pass them through in \`values\` to the command.

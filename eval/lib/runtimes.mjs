@@ -114,11 +114,16 @@ export function readPiRun(runDir, summarizeUsage) {
   const out = { sessionId: parent.find((entry) => entry.type === "session")?.id, finalText: "", subagents: [], skills: [], tools: {} };
   for (const entry of parent) {
     const message = entry.message;
-    if (message?.role !== "assistant") continue;
-    const text = piText(message.content).trim();
-    if (text) out.finalText = text;
-    for (const call of message.content ?? []) {
-      if (call.type !== "toolCall") continue;
+    // Tools such as codemode run several calls inside one; their results list those nested calls.
+    const calls = message?.role === "assistant" ? (message.content ?? []).filter((part) => part.type === "toolCall") :
+      message?.role === "toolResult" ? (message.nestedCalls?.calls ?? []).filter((call) => call.arguments) : [];
+    if (message?.role === "assistant") {
+      const text = piText(message.content).trim();
+      if (text) out.finalText = text;
+      out.stopReason = message.stopReason;
+      out.stopError = message.errorMessage;
+    }
+    for (const call of calls) {
       count(out.tools, call.name);
       const args = call.arguments ?? {};
       if (call.name === "subagent") {
@@ -166,6 +171,11 @@ export const pi = {
       error = failure.message;
     }
     const run = readPiRun(runDir, summarizeUsage);
+    // pi can settle cleanly after its model gateway failed; that run did not finish the task.
+    if (status === "done" && ["error", "aborted"].includes(run.stopReason)) {
+      status = "error";
+      error = `model stopped with ${run.stopReason}: ${run.stopError ?? "no message"}`;
+    }
     return { ...run, ...priceUsage(run.usage, prices), status, error, durationS: Math.round((Date.now() - started) / 1000) };
   },
 };
