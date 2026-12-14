@@ -1,0 +1,35 @@
+// Proves each case can tell right from wrong before any paid run: the original code fails, the reference passes.
+import { gradeOutcome, runTests } from "./grade.mjs";
+
+const telltale = /\b(?:evals?|evaluation|benchmarks?|harness|grader|graded|hidden|fixtures?|scenario)\b/i;
+const required = ["id", "tier", "project", "title", "mode", "prompt", "files"];
+
+export function checkCase(testCase) {
+  const problems = [];
+  for (const key of required) if (testCase[key] === undefined) problems.push(`missing ${key}`);
+  if (!["edit", "read"].includes(testCase.mode)) problems.push(`mode must be edit or read`);
+  const seen = [testCase.project, testCase.prompt, ...Object.keys(testCase.files ?? {}), ...Object.values(testCase.files ?? {})];
+  if (seen.some((text) => telltale.test(text))) problems.push("project, prompt, or files reveal that this is a test of the agent");
+  if (problems.length) return problems;
+  if (testCase.mode === "read") {
+    if (!testCase.answer?.length) problems.push("read cases need answer patterns");
+    if (gradeOutcome(testCase, { after: testCase.files, text: testCase.referenceAnswer }).pass !== true) problems.push("referenceAnswer does not pass");
+    if (gradeOutcome(testCase, { after: testCase.files, text: "" }).pass) problems.push("an empty answer passes");
+    if (gradeOutcome(testCase, { after: { ...testCase.files, "notes.md": "x" }, text: testCase.referenceAnswer }).pass) problems.push("a file change passes");
+    const tests = Object.keys(testCase.files).filter((path) => /\.test\.m?js$/.test(path));
+    const own = runTests(testCase.files, tests);
+    if (tests.length && !own.ok) problems.push(`the project's own tests fail: ${own.output}`);
+    return problems;
+  }
+  if (!Object.keys(testCase.hiddenTests ?? {}).length) problems.push("edit cases need hiddenTests");
+  if (!testCase.scope?.length) problems.push("edit cases need scope");
+  if (!testCase.reference) problems.push("edit cases need a reference");
+  if (problems.length) return problems;
+  const base = gradeOutcome(testCase, { after: testCase.files, text: "" });
+  if (base.hidden.ok) problems.push("hidden tests pass on the original code");
+  if (!base.ownTests.ok) problems.push(`the project's own tests fail on the original code: ${base.ownTests.output}`);
+  const solved = gradeOutcome(testCase, { after: { ...testCase.files, ...testCase.reference }, text: testCase.referenceAnswer ?? "" });
+  if (!solved.pass) problems.push(`reference does not pass: ${JSON.stringify({ ...solved, hidden: solved.hidden.output })}`);
+  if (!solved.ownTests.ok) problems.push(`reference breaks the project's own tests: ${solved.ownTests.output}`);
+  return problems;
+}

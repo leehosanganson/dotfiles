@@ -8,7 +8,7 @@
   "scripts": {
     "hooks:install": "git config core.hooksPath .githooks",
     "check:stack": "node ai/.config/ai/scripts/check-stack.mjs",
-    "test:stack": "node --test ai/.config/ai/tests/*.test.mjs claude/.claude/evals/*.test.mjs"
+    "test:stack": "node --test ai/.config/ai/tests/*.test.mjs claude/.claude/evals/*.test.mjs eval/test/*.test.mjs"
   },
   "lint-staged": {
     "*.md": "prettier --write --ignore-unknown --ignore-path .prettierignore",
