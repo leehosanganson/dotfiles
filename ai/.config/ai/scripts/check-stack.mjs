@@ -13,8 +13,11 @@ const VENDOR_EXEMPT = /(^|\/)(THIRD_PARTY_NOTICES\.md|LICENSE[^/]*)$/;
 const POLICY_DOCS = /^(AGENTS|README)\.md$/;
 const POLICY_LINE = /frontmatter `model`/;
 
+// Installed packages and git metadata are not part of the stack.
+const SKIP = new Set(["node_modules", ".git"]);
+
 function walk(dir) {
-  return readdirSync(dir).flatMap((name) => {
+  return readdirSync(dir).filter((name) => !SKIP.has(name)).flatMap((name) => {
     const path = join(dir, name);
     return statSync(path).isDirectory() ? walk(path) : [path];
   });

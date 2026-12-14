@@ -1,3 +1,5 @@
+import type { Case } from "../lib/types.ts";
+
 export default {
   id: "control-plan",
   tier: 2,
@@ -123,4 +125,4 @@ test("says so when there is nothing to list", () => {
 4. Tests: extend test/list.test.mjs with cases for the slice, the footer, the default page size, out-of-range pages, and invalid flags.
 5. Update README.md usage with the new flags.`,
   expect: { subagents: [0, 1], workers: [0, 0] },
-};
+} satisfies Case;

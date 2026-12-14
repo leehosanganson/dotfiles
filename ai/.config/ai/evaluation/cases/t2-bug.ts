@@ -1,3 +1,5 @@
+import type { Case } from "../lib/types.ts";
+
 const clampTestOriginal = `import test from "node:test";
 import assert from "node:assert/strict";
 import { clamp } from "./clamp.mjs";
@@ -125,4 +127,4 @@ test("a bound of zero is not treated as missing", () => {
 `,
   },
   expect: { subagents: [0, 2], workers: [0, 1] },
-};
+} satisfies Case;

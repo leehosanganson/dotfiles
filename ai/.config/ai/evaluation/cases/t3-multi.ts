@@ -1,3 +1,5 @@
+import type { Case } from "../lib/types.ts";
+
 const discountsOriginal = `// Percentage discounts keyed by promo code. Rates are fractions of the subtotal.
 export const DISCOUNT_CODES = {
   WELCOME10: 0.1,
@@ -287,4 +289,4 @@ Pass a code to \`cartTotal(cart, { discountCode })\` or \`renderReceipt(cart, { 
 `,
   },
   expect: { subagents: [1, null], workers: [0, null] },
-};
+} satisfies Case;

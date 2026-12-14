@@ -1,0 +1,4 @@
+{
+  "extends": "../../ai/.config/ai/evaluation/tsconfig.json",
+  "include": ["*.eval-adapter.mts", "*.eval-adapter.test.mts"]
+}

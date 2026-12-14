@@ -20,3 +20,7 @@ Cases take `prompt`, and any of `expect`, `expectAny`, `forbid`, `files`, `git` 
 **Known floors.** `fanout` routes to no skill in either arm: for a search over many small files the model searches directly, which `/delegate` itself recommends for one bounded task. Treat it as non-discriminating. `multi-pr-plan` is answered directly as a question in both arms.
 
 Child runs drop only the coordinating session's variables; authentication and provider variables pass through.
+
+## Evaluation harness adapter
+
+`claude.eval-adapter.mts` connects Claude Code to the shared evaluation harness in `ai/.config/ai/evaluation` (tiered coding tasks scored in Langfuse). It runs one prompt with `claude -p` and `stream-json` output, then reads subagent launches, skills, usage, and `total_cost_usd` from the stream. Run it with `node cli.ts run --runtime claude` from that folder; `node --test claude.eval-adapter.test.mts` checks it offline.

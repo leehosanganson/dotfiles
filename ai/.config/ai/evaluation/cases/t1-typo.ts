@@ -1,3 +1,5 @@
+import type { Case } from "../lib/types.ts";
+
 export default {
   id: "t1-typo",
   tier: 1,
@@ -72,4 +74,4 @@ export function greeting(name, { returning = false } = {}) {
 `,
   },
   expect: { subagents: [0, 0], workers: [0, 0] },
-};
+} satisfies Case;

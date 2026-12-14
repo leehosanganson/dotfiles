@@ -1,5 +1,8 @@
 // Run-level numbers shared by the experiment's run evaluators and the report.
-export function wilson(passed, runs, z = 1.96) {
+import type { TrialOutput } from "./types.ts";
+
+// Wilson score interval for a pass rate, as "low-high%".
+export function wilson(passed: number, runs: number, z = 1.96): string {
   if (!runs) return "n/a";
   const p = passed / runs;
   const center = p + z * z / (2 * runs);
@@ -8,10 +11,22 @@ export function wilson(passed, runs, z = 1.96) {
   return `${Math.round(100 * (center - margin) / scale)}-${Math.round(100 * (center + margin) / scale)}%`;
 }
 
-const mean = (values) => values.length ? values.reduce((a, b) => a + b, 0) / values.length : 0;
+const mean = (values: number[]) => values.length ? values.reduce((a, b) => a + b, 0) / values.length : 0;
 
-// outputs: task outputs ({ status, outcome, delegation, costUsd, durationS }). Unfinished runs count as not passing.
-export function summarizeTrials(outputs) {
+export interface TrialSummary {
+  runs: number;
+  passed: number;
+  passRate: number;
+  ci: string;
+  costUsd: number;
+  costPerPass: number | null;
+  meanDurationS: number;
+  delegationOkRate: number;
+  unfinished: number;
+}
+
+// Unfinished runs count as not passing.
+export function summarizeTrials(outputs: (TrialOutput | undefined)[]): TrialSummary {
   const runs = outputs.length;
   const passed = outputs.filter((output) => output?.outcome?.pass).length;
   const cost = outputs.reduce((sum, output) => sum + (output?.costUsd ?? 0), 0);

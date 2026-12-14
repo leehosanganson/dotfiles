@@ -1,0 +1,24 @@
+{
+  "name": "dev-system-evaluation",
+  "private": true,
+  "type": "module",
+  "description": "Scores agent setups on tiered coding tasks and records runs in Langfuse.",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "check": "node cli.ts check",
+    "test": "node --test \"test/*.test.ts\"",
+    "typecheck": "node scripts/typecheck.ts"
+  },
+  "dependencies": {
+    "@langfuse/client": "6.2.0",
+    "@langfuse/otel": "6.2.0",
+    "@langfuse/tracing": "6.2.0",
+    "@opentelemetry/sdk-trace-node": "^2.12.1"
+  },
+  "devDependencies": {
+    "@types/node": "24.19.5",
+    "typescript": "5.9.3"
+  }
+}

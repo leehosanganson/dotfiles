@@ -77,6 +77,10 @@ PI_PACKAGE_DIR=/path/to/pi-package node --test pi/tests/goal.test.mjs
 
 These tests use Pi's extension loader and session manager. They do not call a model or run the interactive UI.
 
+## Evaluation harness adapter
+
+`pi/tests/pi.eval-adapter.mts` connects pi to the shared evaluation harness in `ai/.config/ai/evaluation` (tiered coding tasks scored in Langfuse). It runs one prompt over RPC with `autopilot-rpc.mjs`, reads the saved sessions for subagent launches, skills, and usage, and prices the usage from `autopilot-prices.json`. Run it with `node cli.ts run --runtime pi` from that folder; `node --test pi/tests/pi.eval-adapter.test.mts` checks it offline.
+
 ## Autopilot lifecycle evaluation
 
 Run these cases from an interactive terminal with your normal Pi configuration, including System One and `pi-subagents`. Each case starts Pi with one request in a disposable local Git repository. Let Pi work without nudges. Exit once work and any child runs have settled to see the score.

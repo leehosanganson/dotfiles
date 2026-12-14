@@ -1,3 +1,5 @@
+import type { Case } from "../lib/types.ts";
+
 export default {
   id: "t0-lookup",
   tier: 0,
@@ -123,4 +125,4 @@ test("marks an invoice failed after the retries run out", async () => {
   referenceAnswer:
     "The limit is `maxRetries` from `loadConfig()` in src/config.mjs. It reads the `INVOICE_SYNC_MAX_RETRIES` environment variable and falls back to 4 when it is unset or not a non-negative integer. src/sync.mjs passes it to `withRetry` as `retries`, so a failed push is tried once plus up to 4 retries (the `retries = 2` default in src/retry.mjs is never used by the sync). Ops can override it per environment by setting INVOICE_SYNC_MAX_RETRIES; it is read once at startup.",
   expect: { subagents: [0, 1], workers: [0, 0] },
-};
+} satisfies Case;

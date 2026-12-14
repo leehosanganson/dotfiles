@@ -1,3 +1,5 @@
+import type { Case } from "../lib/types.ts";
+
 const slugOriginal = `// Turns a title into a URL-safe slug: "Hello, World" -> "hello-world".
 export function slugify(title) {
   return title
@@ -151,4 +153,4 @@ test("parses hours", () => {
 `,
   },
   expect: { subagents: [2, null], workers: [2, null] },
-};
+} satisfies Case;

@@ -1,3 +1,5 @@
+import type { Case } from "../lib/types.ts";
+
 const statsOriginal = `export function sum(numbers) {
   let total = 0;
   for (const n of numbers) total += n;
@@ -114,4 +116,4 @@ Returns \`{ count, mean }\`. For an empty list, \`count\` is \`0\` and \`mean\` 
 `,
   },
   expect: { subagents: [0, 2], workers: [0, 1] },
-};
+} satisfies Case;
