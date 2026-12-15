@@ -35,7 +35,7 @@ Use to draft, revise, or publish a Medium article or LinkedIn post. Do not use f
 6. **Publish only after approval:**
    1. Show the files and summarise what would be published.
    2. Get explicit approval and confirm the platform(s).
-   3. Confirm the publishing tool is available and authenticated; if not, give copy-and-paste instructions. Never authenticate for the user.
+   3. Confirm the publishing tool is available and authenticated; if not, give copy-and-paste instructions. Never authenticate for the user. For Medium, use `/medium-publish`, which fills and saves a Medium draft in the browser after the user signs in; the user publishes it.
    4. Publish only the approved content. Rename the notes to `Blog - <Title>.md` and `LinkedIn Post - <Title>.md`, update their wikilinks and `Blogs.md`, and record each URL as `published-url` in the note's frontmatter.
    5. For each published LinkedIn post, append `{"title": "...", "url": "...", "date": "YYYY-MM-DD"}` to `src/data/linkedin.json` in the `leehosanganson/portfolio` repository, using a short title from the opening line. Medium posts need no entry, because the site reads the Medium feed. Show the diff and get approval before committing or pushing; the daily site build picks it up after it merges.
 
