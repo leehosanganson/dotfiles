@@ -2,26 +2,27 @@
 name: delegate-to-pi
 description: >-
   Hand one bounded, verifiable task to a separate headless pi process from the
-  command line, then verify its result. Use for large mechanical edits on a
-  cheaper budget, work near the caller's quota limit, a second-opinion review
-  from another model family, or callers with only a shell (scripts, scheduled
-  jobs, CI). Not for one-line edits, tasks that need the user mid-way, work the
-  current runtime's own subagents already handle, or tasks without a check the
-  caller can run afterwards.
+  command line, then verify its result. pi's model is stronger and costlier
+  than the runtime's own subagents, so use it only for a subtask that is still
+  large or complicated after splitting, one that failed its checks on the
+  runtime's strongest subagent tier, or UI work that needs design skill; also
+  when the caller is near its quota or has only a shell (scripts, scheduled
+  jobs, CI). Not for work the runtime's own subagents can do, one-line or
+  mechanical edits, reviews or judging, tasks that need the user mid-way, or
+  tasks without a check the caller can run afterwards.
 ---
 
 ## When
 
-Use when a task is bounded, has a check the caller can run afterwards (tests, a diff to read, a file to inspect), and pi gives something the caller's own subagents do not: a separate budget or quota, a different model family, a way to run without an interactive agent, or a side-by-side model comparison. Good fits, strongest first:
+pi's default model is more capable than the runtime's own subagent tiers, and it costs more. Treat pi as the last step up, not the first choice. Split the work first through `/delegate`, give each piece to the runtime's own subagents, and send a piece to pi only when one of these holds:
 
-- **Large mechanical change on a cheaper budget.** A rename across many files, docs updated after a config change, tests added to an existing module. Pays off when the caller's writing tier costs more per token than pi's model, or pi runs on a flat-rate plan. Independent briefs can run in parallel in separate checkouts.
-- **The caller's quota or rate limit is close.** Hand the remaining bounded fixes to pi while the caller keeps planning, reviewing, and integrating.
-- **Second opinion from another model family.** A `--read-only` review of a risky diff, the independent trail review in `/show-me-your-work`, or a blinded judge in `Playbook: eval`, when pi's model differs from the one that did the work. Same-family reviewers share blind spots. Findings are claims to check, not verdicts.
+- **Still large or complicated after splitting.** One subtask cannot be split further without losing coherence, and it needs deep reasoning across many parts. Examples: a tricky concurrency fix or a cross-module redesign of one interface.
+- **Failed its checks on the strongest own tier.** The `/delegate` model ladder has already escalated the subtask to the runtime's strongest tier, and it still fails the same written check. Send it to pi once with the prior attempts in the brief.
+- **UI work that needs design.** A new page, component, or substantial redesign where visual quality matters (`/frontend-design`). pi's model does this better than the runtime's own tiers. Small UI fixes that do not change the design stay with the runtime's own subagents.
+- **The caller's quota or rate limit is close.** Hand the remaining bounded tasks to pi while the caller keeps planning, reviewing, and integrating.
 - **No interactive agent available.** Scripts, scheduled jobs, git hooks, and CI with only a shell. The exit code, short report, and on-disk logs fit automation and later audit.
-- **Cheap read-only lookup.** "Where is X set and what reads it?" on a smaller model with `--read-only`, when the caller can confirm the answer in one or two reads.
-- **Model comparison.** The same brief on two models, compared by pass rate, time, and tokens from the reports.
 
-Do not use when the caller's own subagents give the same model, budget, and isolation (inside pi, use its native subagents); for a one-line edit, where the brief costs more than the work; when the task needs user decisions partway, the caller's conversation, or tools only the caller has; when the data should not reach pi's model provider; when the result cannot be checked independently; or when pi or its model gateway is not available (check first).
+Do not use pi for work the runtime's own subagents can finish (inside pi, use its native subagents); for mechanical edits, lookups, reviews, or judging; for a one-line edit, where the brief costs more than the work; when the task needs user decisions partway, the caller's conversation, or tools only the caller has; when the data should not reach pi's model provider; when the result cannot be checked independently; or when pi or its model gateway is not available (check first).
 
 ## Strict
 
@@ -36,8 +37,8 @@ Do not use when the caller's own subagents give the same model, budget, and isol
 
 1. Confirm pi is usable: `pi --version`, and `pi --list-models <name>` for the model you plan to use. If the binary is not on `PATH`, set `PI_BIN`.
 2. Isolate: for a writing task, create a worktree or scratch clone on a new branch, with a clean working tree.
-3. Write the brief to a file outside that checkout, so it does not show up as a change. Include the goal, exact scope and files, what not to touch, acceptance criteria, the command that verifies the result, and whether to commit locally.
-4. Pick the model: omit `--model` so pi uses its configured default for any task that writes or needs judgment. Pass a smaller model with `--model` only for a `--read-only` lookup, where a wrong answer is cheap to catch. Add `--thinking` if needed.
+3. Write the brief to a file outside that checkout, so it does not show up as a change. Include the goal, exact scope and files, what not to touch, acceptance criteria, the command that verifies the result, and whether to commit locally. For a task that failed on the runtime's own tiers, add the prior attempts and the failing check output.
+4. Pick the model: omit `--model` so pi uses its configured default, the stronger model that is the reason to delegate. Pass another model with `--model` only for the quota or shell-only cases, when the task does not need the stronger model. Add `--thinking` if needed.
 5. Run `node <this skill>/scripts/run-pi.mjs --cwd <checkout> --brief <file> [--model <id>] [--read-only] [--timeout-min N]`. For long tasks, run it in the background and wait for it to exit.
 6. Read the short report: status, models and token use, tools used, new commits, uncommitted changes, the log folder, and pi's final answer. Exit code 0 means pi completed, 1 failed, 124 timed out, 2 refused or bad usage.
 7. Verify in the checkout: review the diff, run the acceptance command, and check that nothing outside scope changed. On failure, either fix it yourself or send a narrower brief once; do not loop.
@@ -45,7 +46,7 @@ Do not use when the caller's own subagents give the same model, budget, and isol
 
 ## Asks You?
 
-Ask before delegating work that writes outside a disposable checkout, that would use a paid model the user has not approved, or that could expose private data to another model. Otherwise proceed when the task meets the When criteria.
+Ask before delegating work that writes outside a disposable checkout, that would use a paid model the user has not approved, or that could expose private data to another model. Otherwise proceed when the task meets the When criteria; pi's higher cost is already approved for those cases.
 
 ## Output
 
@@ -53,11 +54,11 @@ The verified change or answer, plus a short note: the model used, token use from
 
 ## Best Size
 
-One task a capable engineer could finish in under an hour, with one clear check. Split larger work into separate briefs run one after another, or keep it in the caller. Do not delegate a one-line edit: writing the brief costs more than the edit.
+One subtask that is left after splitting, with one clear check. It may be large or hard, but it must not hold several separable tasks: split those first and give the easy ones to the runtime's own subagents. Do not delegate a one-line edit: writing the brief costs more than the edit.
 
 ## Speed
 
-Short briefs with exact file names save the worker's search time. Keep pi's default model for writing tasks, and keep the caller's context lean by reading only the report, not the event log. Run independent briefs in parallel only in separate checkouts.
+Short briefs with exact file names save the worker's search time. Keep pi's default model for complicated and UI tasks, and keep the caller's context lean by reading only the report, not the event log. Run independent briefs in parallel only in separate checkouts.
 
 ## Edge
 

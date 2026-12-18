@@ -19,3 +19,5 @@ conventions. Refine typography, color, layout, spacing, and interaction details
 as a cohesive system. Use motion and decorative effects only when they support
 the design and remain usable; respect reduced-motion preferences. Match code
 complexity to the visual direction and keep the interface responsive.
+
+When this work is delegated, give new pages, components, or substantial redesigns to `/delegate-to-pi` if pi is installed: its model does design work better than the runtime's own subagents. Keep small UI fixes that do not change the design on the runtime's own subagents.
