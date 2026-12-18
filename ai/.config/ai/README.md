@@ -32,7 +32,7 @@ When naming a callable skill, use `/skill-name`. Identify a task workflow with t
 
 ### 1. Plan
 
-Learn the code first with `/how` (explain how code works), `/why` (find why code was built), and `/teach` (explain work simply, or walk through a diff). For a large or unattended job, use `/figure-it-out` to design a custom playbook. Multi-phase and multi-PR work keeps a committed plan file (`Playbook: multi-phase-plan`) and a local decision trail (`/show-me-your-work`), so a later session in any harness can resume from disk. A scheduled `Playbook: supervisor-check` reopens those runs between sessions and advances only authorized steps, and `/ketchup` catches you up on what changed and what waits on you.
+Learn the code first with `/how` (explain how code works), `/why` (find why code was built), and `/teach` (explain work simply, or walk through a diff). For a large or unattended job, use `/figure-it-out` to design a custom playbook. Multi-phase and multi-PR work keeps a committed plan file (`Playbook: multi-phase-plan`) and a local decision trail (`/show-me-your-work`), so a later session in any harness can resume from disk. A scheduled `Playbook: supervisor-check` reopens those runs between sessions and advances only authorized steps, and `/catch-up` gets you back into an old thread: it checks the work is still needed, then drops it or rebases it and tells you what waits on you.
 
 ### 2. Design
 
@@ -68,7 +68,7 @@ The inventory below lists shared invokable skills by capability area, then Autop
 
 ### Skills
 
-- **Workflow and understanding:** `/autopilot`, `/plan`, `/stage-plan`, `/stage-design`, `/stage-build`, `/stage-test`, `/stage-deploy`, `/project-context`, `/how`, `/why`, `/teach`, `/ketchup`, `/figure-it-out`, `/show-me-your-work`, `/delegate`, `/self-improvement`.
+- **Workflow and understanding:** `/autopilot`, `/plan`, `/stage-plan`, `/stage-design`, `/stage-build`, `/stage-test`, `/stage-deploy`, `/project-context`, `/how`, `/why`, `/teach`, `/catch-up`, `/figure-it-out`, `/show-me-your-work`, `/delegate`, `/self-improvement`.
 - **Design, build, and verification:** `/architect`, `/arena`, `/council`, `/interrogate`, `/sdlc-readiness`, `/tdd`, `/language-best-practices`, `/deslop`, `/no-comments`, `/create-verification-skill`, `/blast-radius`, `/benchmark-checklist`.
 - **Review and delivery:** `/code-review`, `/fix-issues`, `/make-pr-easy-to-review`, `/raise-pr`, `/babysit`, `/get-pr-comments`, `/fix-merge-conflicts`, `/fix-ci`, `/github-ops`.
 - **Domain and content:** `/frontend-design`, `/blog-topic-search`, `/content-writer`, `/remember`, `/documentation`, `/ask-me-anything`, `/write-notes`, `/write-report`, `/research`, `/diagnose-issues`, `/gitops-ops`, `/kubernetes-ops`, `/nixos-ops`.

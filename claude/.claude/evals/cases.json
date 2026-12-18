@@ -146,6 +146,6 @@
     "changes": {
       "src/sqlite-store.js": "export function openStore() {\n  return null;\n}\n"
     },
-    "expectAny": ["ketchup"]
+    "expectAny": ["catch-up"]
   }
 ]
