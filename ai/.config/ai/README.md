@@ -71,7 +71,7 @@ The inventory below lists shared invokable skills by capability area, then Autop
 - **Workflow and understanding:** `/autopilot`, `/plan`, `/stage-plan`, `/stage-design`, `/stage-build`, `/stage-test`, `/stage-deploy`, `/project-context`, `/how`, `/why`, `/teach`, `/catch-up`, `/figure-it-out`, `/show-me-your-work`, `/delegate`, `/self-improvement`.
 - **Design, build, and verification:** `/architect`, `/arena`, `/council`, `/interrogate`, `/sdlc-readiness`, `/tdd`, `/language-best-practices`, `/deslop`, `/no-comments`, `/create-verification-skill`, `/blast-radius`, `/benchmark-checklist`.
 - **Review and delivery:** `/code-review`, `/fix-issues`, `/make-pr-easy-to-review`, `/raise-pr`, `/babysit`, `/get-pr-comments`, `/fix-merge-conflicts`, `/fix-ci`, `/github-ops`.
-- **Domain and content:** `/frontend-design`, `/blog-topic-search`, `/content-writer`, `/remember`, `/documentation`, `/ask-me-anything`, `/write-notes`, `/write-report`, `/research`, `/diagnose-issues`, `/gitops-ops`, `/kubernetes-ops`, `/nixos-ops`.
+- **Domain and content:** `/frontend-design`, `/journey-storyboard`, `/blog-topic-search`, `/content-writer`, `/remember`, `/documentation`, `/ask-me-anything`, `/write-notes`, `/write-report`, `/research`, `/diagnose-issues`, `/gitops-ops`, `/kubernetes-ops`, `/nixos-ops`.
 - **Principles:** `/principle` index plus 26 focused skills listed below.
 - **Skill authoring:** `/create-skill`.
 
