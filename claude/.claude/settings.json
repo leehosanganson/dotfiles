@@ -37,5 +37,9 @@
   "autoCompactWindow": 250000,
   "theme": "auto",
   "remoteControlAtStartup": true,
-  "agentPushNotifEnabled": true
+  "agentPushNotifEnabled": true,
+  "statusLine": {
+    "type": "command",
+    "command": "~/dotfiles/claude/.claude/statusline-quota.sh"
+  }
 }
