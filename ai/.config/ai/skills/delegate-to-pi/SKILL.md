@@ -5,7 +5,7 @@ description: >-
   command line, then verify its result. pi's model is stronger and costlier
   than the runtime's own subagents, so use it only for a subtask that is still
   large or complicated after splitting, one that failed its checks on the
-  runtime's strongest subagent tier, or UI work that needs design skill; also
+  runtime's strongest subagent tier, or UI design work too large for one of the runtime's own workers (small UI tasks stay with its own parallel workers); also
   when the caller is near its quota or has only a shell (scripts, scheduled
   jobs, CI). Not for work the runtime's own subagents can do, one-line or
   mechanical edits, reviews or judging, tasks that need the user mid-way, or
