@@ -26,6 +26,7 @@ The main agent owns the stage and its coordination. Load and follow the selected
 ### Capability routing
 
 - Invoke `/project-context` before planning when repository conventions are not yet gathered. Invoke `/plan` for every nontrivial implementation plan. Invoke `/research` for multi-source questions.
+- Invoke `/product-design` for a feature whose value, form, or limits are not settled.
 - Invoke `/how` when the user asks how something works, `/why` when they ask why it exists, and `/teach` when they want a plain-language explanation.
 - Invoke `/figure-it-out` for large, unattended, or unmatched jobs, and `/show-me-your-work` to keep the decision trail for them.
 

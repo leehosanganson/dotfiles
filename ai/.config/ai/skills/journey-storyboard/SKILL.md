@@ -14,7 +14,7 @@ description: >-
 
 ## When
 
-Use when the user asks how people move through the app, wants a storyboard or journey map with screenshots, or wants UI/UX context captured for later agent work. Also use before a redesign or a new screen when no journey record exists in `docs/ux/`, or when the user's taste (layout, density, tone, colour, type) is unknown and a wrong guess would waste a build. Do not use to build the chosen design (`/frontend-design` after this skill), to compare code designs (`/arena`), to score a finished design against criteria (`/council`), or to take proof screenshots of one change.
+Use when the user asks how people move through the app, wants a storyboard or journey map with screenshots, or wants UI/UX context captured for later agent work. Also use before a redesign or a new screen when no journey record exists in `docs/ux/`, or when the user's taste (layout, density, tone, colour, type) is unknown and a wrong guess would waste a build. Do not use to build the chosen design (`/frontend-design` after this skill), to compare code designs (`/arena`), to score a finished design against criteria (`/council`), or to take proof screenshots of one change. Journeys of a feature that does not exist yet are written in `/frontend-design`.
 
 ## Strict
 

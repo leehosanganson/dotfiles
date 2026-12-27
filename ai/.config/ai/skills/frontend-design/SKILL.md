@@ -2,22 +2,54 @@
 name: frontend-design
 description: >-
   Design and implement distinctive, production-ready web interfaces, components,
-  or pages with a deliberate visual direction. Use for frontend UI creation or
-  substantial redesigns; don't use for backend-only work or small code fixes
-  that don't affect the interface.
+  or pages with a deliberate visual direction. For a new feature, also write the
+  user journeys and what each screen needs from the server, so that both sides
+  can be built at once. Use for frontend UI creation or substantial redesigns;
+  don't use for backend-only work or small code fixes that don't affect the
+  interface.
 ---
 
-## Workflow
+## When
 
-Before implementation, identify the interface's purpose, audience, technical
-constraints, and a clear visual direction. Ask about unresolved requirements
-that would materially change the design. Make specific choices that fit the
-product rather than defaulting to a familiar template.
+Use to design or build a page, component, or flow, or for a substantial redesign. Do not use for backend-only work or for small fixes that leave the design as it is. To decide whether and in what form a feature is worth building, use `/product-design` first.
 
-Implement working, accessible UI using the project's existing framework and
-conventions. Refine typography, color, layout, spacing, and interaction details
-as a cohesive system. Use motion and decorative effects only when they support
-the design and remain usable; respect reduced-motion preferences. Match code
-complexity to the visual direction and keep the interface responsive.
+## Strict
 
-When this work is delegated, give new pages, components, or substantial redesigns to `/delegate-to-pi` if pi is installed: its model does design work better than the runtime's own subagents. Keep small UI fixes that do not change the design on the runtime's own subagents.
+- Follow the project's own design rules, components, and tokens before your own ideas. Add a new pattern only when no existing one fits.
+- For a new feature, do not hand over screens without their user journeys and data needs.
+- Example data is for design only. Never ship it, and never let the interface pretend that a missing server part works.
+- Judge the result from pictures of the running interface, not from the code.
+
+## Steps
+
+Steps 1 to 5 are design and steps 6 and 7 are build. When a workflow asks for the design only, stop after step 5.
+
+1. **Direction.** Start from the feature brief and the picked mock-up when they exist. Identify the interface's purpose, audience, technical constraints, and a clear visual direction. Make specific choices that fit the product rather than defaulting to a familiar template.
+2. **Journeys.** For a new or changed flow, write how a person gets from the start to the result, in the project's journey format. If it has none, use plain `Given / When / Then` scenarios. Write what the person does and sees, not selectors or requests. Cover the main path, the first time, and the one or two failures that people will meet. These are the acceptance tests of the feature.
+3. **Screens.** Design each step of the journeys with all of its states: empty, loading, error, no permission, long content, phone width, light and dark. Refine typography, color, layout, spacing, and interaction details as a cohesive system. Use motion and decorative effects only when they support the design; respect reduced-motion preferences.
+4. **What the server must supply.** For each screen, list the data it shows, the actions it takes, and the errors it must tell apart. This list is the input for `/architect`.
+5. **Agree the look.** For a new feature or a substantial redesign, show pictures of the real or mocked screens and get the user's agreement, unless the active workflow has delegated it.
+6. **Build.** Implement working, accessible interface code with the project's framework and conventions. Until the server part exists, work against example answers in the agreed shape, kept in tests or development tools only.
+7. **Look again.** Take pictures at every size and theme, compare them with the project's best screens, name what is weak, and improve. Repeat until nothing weak is left to name.
+
+## Asks You?
+
+Ask about unresolved requirements that would materially change the design, and for agreement in step 5. Otherwise decide and list the choices.
+
+## Output
+
+For a design: the journeys, pictures of each screen and state, and the list of what the server must supply. For a build: working interface code, updated journeys and tests, and pictures of the real result.
+
+## Best Size
+
+One flow, or one page with its states. Split a feature with several independent flows.
+
+## Speed
+
+Match code complexity to the visual direction. The caller keeps the decisions, the journeys, and the user's agreement; drawing and building the screens can be delegated as bounded tasks. When this work is delegated, give new pages, components, or substantial redesigns to `/delegate-to-pi` if pi is installed: its model does design work better than the runtime's own subagents. Keep small UI fixes that do not change the design on the runtime's own subagents. Server work can run at the same time once the interface between both is agreed.
+
+## Edge
+
+- **A fix or restyle without a changed flow:** skip steps 2 and 4.
+- **The server cannot supply something:** change the design or the interface openly; do not hide the gap in the screen.
+- **The project has no way to run journeys:** keep them as text and walk through them by hand; propose a runner as separate work.
