@@ -22,23 +22,24 @@ Use to design or build a page, component, or flow, or for a substantial redesign
 
 ## Steps
 
-Steps 1 to 5 are design and steps 6 and 7 are build. When a workflow asks for the design only, stop after step 5.
+Steps 1 to 6 are design and steps 7 and 8 are build. When a workflow asks for the design only, stop after step 6.
 
 1. **Direction.** Start from the feature brief and the picked mock-up when they exist. Identify the interface's purpose, audience, technical constraints, and a clear visual direction. Make specific choices that fit the product rather than defaulting to a familiar template.
 2. **Journeys.** For a new or changed flow, write how a person gets from the start to the result, in the project's journey format. If it has none, use plain `Given / When / Then` scenarios. Write what the person does and sees, not selectors or requests. Cover the main path, the first time, and the one or two failures that people will meet. These are the acceptance tests of the feature.
 3. **Screens.** Design each step of the journeys with all of its states: empty, loading, error, no permission, long content, phone width, light and dark. Refine typography, color, layout, spacing, and interaction details as a cohesive system. Use motion and decorative effects only when they support the design; respect reduced-motion preferences.
-4. **What the server must supply.** For each screen, list the data it shows, the actions it takes, and the errors it must tell apart. This list is the input for `/architect`.
-5. **Agree the look.** For a new feature or a substantial redesign, show pictures of the real or mocked screens and get the user's agreement, unless the active workflow has delegated it.
-6. **Build.** Implement working, accessible interface code with the project's framework and conventions. Until the server part exists, work against example answers in the agreed shape, kept in tests or development tools only.
-7. **Look again.** Take pictures at every size and theme, compare them with the project's best screens, name what is weak, and improve. Repeat until nothing weak is left to name.
+4. **Rules the next agent can follow.** For a new design or a changed pattern, update the project's style guide, or add a short one if it has none. Keep three compact parts there: a table of each shared part (button, field, row, menu) with its look at rest, on hover, pressed, focused, waiting, and disabled; a "never" list, each line with its reason; and a "left out on purpose" list, so that a missing thing is not mistaken for a gap. State each rule in one place. Name the project's tokens instead of repeating their values, or add a check that both agree.
+5. **What the server must supply.** For each screen, list the data it shows, the actions it takes, and the errors it must tell apart. This list is the input for `/architect`.
+6. **Agree the look.** For a new feature or a substantial redesign, show pictures of the real or mocked screens and get the user's agreement, unless the active workflow has delegated it.
+7. **Build.** Implement working, accessible interface code with the project's framework and conventions. Until the server part exists, work against example answers in the agreed shape, kept in tests or development tools only.
+8. **Look again.** Take pictures at every size and theme, compare them with the project's best screens, name what is weak, and improve. Repeat until nothing weak is left to name.
 
 ## Asks You?
 
-Ask about unresolved requirements that would materially change the design, and for agreement in step 5. Otherwise decide and list the choices.
+Ask about unresolved requirements that would materially change the design, and for agreement in step 6. Otherwise decide and list the choices.
 
 ## Output
 
-For a design: the journeys, pictures of each screen and state, and the list of what the server must supply. For a build: working interface code, updated journeys and tests, and pictures of the real result.
+For a design: the journeys, pictures of each screen and state, the updated style guide, and the list of what the server must supply. For a build: working interface code, updated journeys and tests, and pictures of the real result.
 
 ## Best Size
 
@@ -50,6 +51,6 @@ Match code complexity to the visual direction. The caller keeps the decisions, t
 
 ## Edge
 
-- **A fix or restyle without a changed flow:** skip steps 2 and 4.
+- **A fix or restyle without a changed flow:** skip steps 2 and 5, and step 4 unless a shared part changes.
 - **The server cannot supply something:** change the design or the interface openly; do not hide the gap in the screen.
 - **The project has no way to run journeys:** keep them as text and walk through them by hand; propose a runner as separate work.
