@@ -44,7 +44,11 @@ meaningful documentation impact or for unrelated standalone writing tasks.
    - architecture diagrams and their source files as well as generated output,
      when applicable;
    - dashboard entries when the change affects a component represented there;
-   - links, navigation, and indexes that would otherwise become stale.
+   - links, navigation, and indexes that would otherwise become stale;
+   - the README and other public material: pictures, recordings, the tagline,
+     the repository description, and the feature list. After a change that
+     people can see, look at each picture that shows the changed screen and
+     make it again when it no longer matches.
 4. Update the relevant documentation and references in the same change. Keep
    prose, links, diagram sources, generated diagrams, and dashboard entries
    consistent with the actual implementation and configuration. Follow
@@ -85,6 +89,8 @@ links, generated diagrams, or configuration when available.
 - If a diagram is generated, update its source and regenerate the checked-in
   artifact using the repository's established process; do not edit generated
   output alone.
+- Make pictures and recordings with a repeatable command and invented data, so
+  that they are cheap to renew. When none exists, propose one.
 - Update dashboards only when the changed component or behavior is represented
   there; do not add dashboard entries when they are not relevant.
 - For removals, check both direct documentation and indexes/navigation for
