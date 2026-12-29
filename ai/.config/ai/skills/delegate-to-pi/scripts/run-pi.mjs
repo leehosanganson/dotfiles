@@ -2,7 +2,7 @@
 // Run one bounded task in a headless pi process and print a short report.
 // The full event stream, stderr, and session stay on disk so the caller's context only holds the summary.
 import { spawn, spawnSync } from "node:child_process";
-import { createWriteStream, existsSync, mkdirSync, mkdtempSync, statSync } from "node:fs";
+import { createWriteStream, existsSync, mkdirSync, mkdtempSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
@@ -50,13 +50,58 @@ const git = (cwd, ...args) => {
   return result.status === 0 ? result.stdout.trimEnd() : undefined;
 };
 
+// The model service's safety check ends a run with this message and gives no reason. It is not an outage.
+export const isRefusal = (tally) => tally.stopReason === "error" && /\brequest blocked\b/i.test(tally.errorMessage ?? "");
+
+const NEXT = {
+  completed: "run the acceptance check yourself before you accept the work",
+  "not-started": "fix the cause named above and call again, or do the task another way; pi did no work",
+  refused: "the model service refused this task; do not resend or reword it for pi. Give the same brief to one of your own subagents, do it yourself, or drop it",
+  timeout: "continue from the partial work, send a narrower brief, or use your own subagent",
+  stopped: "the caller stopped the run; continue from the partial work or discard it",
+  temporary: "a passing service fault; call again once, later, or use your own subagent",
+  quota: "pi's model has no quota left; use your own subagent, or wait for the reset",
+  access: "pi's login or key was not accepted, so another call will fail too; use your own subagent and report the login problem",
+  "cut-off": "pi stopped before it finished; continue from the partial work or send a narrower brief once",
+  failed: "read the error and stderr.log; send a corrected brief once, or use your own subagent",
+};
+const EXIT = { completed: 0, failed: 1, "not-started": 2, refused: 3, timeout: 124, stopped: 130 };
+
+// Names why a run failed, so the caller can choose without reading the logs.
+function failureReason(tally, exitCode, error) {
+  if (/insufficient_quota|usage_limit|quota/i.test(error)) return "quota";
+  if (/\b(?:401|403)\b|unauthori[sz]ed|forbidden|invalid.{0,3}api.{0,3}key/i.test(error)) return "access";
+  if (/overloaded|server_error|rate.?limit|too many requests|\b(?:429|50[0234])\b|connection error|other side closed|fetch failed|ECONN|ETIMEDOUT/i.test(error)) return "temporary";
+  if (tally.stopReason === "error" || tally.stopReason === "aborted") return "model-error";
+  if (exitCode !== 0) return "pi-exit";
+  return Object.keys(tally.usage).length ? "cut-off" : "no-answer";
+}
+
+// Every ending goes through here: one last line and, when there is a log folder, result.json.
+function finish({ status, reason, logDir, ...details }) {
+  const exitCode = EXIT[status];
+  const next = NEXT[reason] ?? NEXT[status];
+  if (logDir) {
+    try { writeFileSync(join(logDir, "result.json"), `${JSON.stringify({ status, reason, exitCode, next, logDir, ...details }, null, 2)}\n`); }
+    catch (error) { console.error(`run-pi: could not save result.json: ${error.message}`); }
+  }
+  console.log(`outcome: ${status} (exit ${exitCode})${reason ? `, reason: ${reason}` : ""}\nnext (the caller decides): ${next}`);
+  return exitCode;
+}
+
+function notStarted(message, logDir) {
+  console.error(`run-pi: ${message}`);
+  return finish({ status: "not-started", logDir, error: message.split("\n")[0] });
+}
+
 // Sums assistant usage per model and keeps the last answer and stop reason from pi's JSON event stream.
 export function createTally() {
   const tally = { usage: {}, tools: {}, finalText: "", stopReason: undefined, errorMessage: undefined, badLines: 0 };
   tally.add = (line) => {
     if (!line.trim()) return;
     let event;
-    try { event = JSON.parse(line); } catch { tally.badLines++; return; }
+    try { event = JSON.parse(line); } catch { /* counted below */ }
+    if (!event || typeof event !== "object") { tally.badLines++; return; }
     if (event.type === "tool_execution_start") {
       const name = event.toolName ?? event.tool?.name ?? "unknown";
       tally.tools[name] = (tally.tools[name] ?? 0) + 1;
@@ -70,21 +115,23 @@ export function createTally() {
     total.input += (used.input ?? 0) + (used.cacheWrite ?? 0);
     total.cacheRead += used.cacheRead ?? 0;
     total.output += used.output ?? 0;
-    const text = (message.content ?? []).filter((part) => part.type === "text").map((part) => part.text).join("\n").trim();
+    const text = (Array.isArray(message.content) ? message.content : []).filter((part) => part.type === "text").map((part) => part.text).join("\n").trim();
     if (text) tally.finalText = text;
     tally.stopReason = message.stopReason;
     tally.errorMessage = message.errorMessage;
+    tally.responseId = message.responseId;
   };
   return tally;
 }
 
-export function formatReport({ status, exitCode, seconds, tally, gitBefore, gitAfter, logDir }) {
+export function formatReport({ status, exitCode, seconds, tally, error, gitBefore, gitAfter, logDir }) {
   const lines = [`pi-delegate: ${status} (pi exit ${exitCode ?? "none"}) after ${seconds}s`];
   const models = Object.entries(tally.usage).map(([model, u]) =>
     `${model} ${u.calls} calls, ${u.input} new input, ${u.cacheRead} cached input, ${u.output} output`);
   lines.push(`models: ${models.join("; ") || "no assistant messages"}`);
   lines.push(`tools: ${Object.entries(tally.tools).map(([name, count]) => `${name} ${count}`).join(", ") || "none"}`);
-  if (tally.errorMessage) lines.push(`error: ${tally.errorMessage}`);
+  if (error) lines.push(`error: ${error}`);
+  if (status === "refused" && tally.responseId) lines.push(`response id: ${tally.responseId}`);
   if (tally.badLines) lines.push(`warning: ${tally.badLines} unparsable event line(s)`);
   if (gitBefore) {
     const commits = gitAfter.head && gitAfter.head !== gitBefore.head ?
@@ -99,23 +146,18 @@ export function formatReport({ status, exitCode, seconds, tally, gitBefore, gitA
 
 async function main() {
   let options;
-  try { options = parseArgs(process.argv.slice(2)); } catch (error) {
-    console.error(`run-pi: ${error.message}\n${USAGE}`);
-    return 2;
-  }
+  try { options = parseArgs(process.argv.slice(2)); } catch (error) { return notStarted(`${error.message}\n${USAGE}`); }
   const depth = Number(process.env.PI_DELEGATE_DEPTH ?? 0);
   if (depth >= 1 && !options.allowDelegation) {
-    console.error("run-pi: refusing nested delegation (PI_DELEGATE_DEPTH is set); pass --allow-delegation to override");
-    return 2;
+    return notStarted("refusing nested delegation (PI_DELEGATE_DEPTH is set); pass --allow-delegation to override");
   }
-  if (!existsSync(options.cwd) || !statSync(options.cwd).isDirectory()) { console.error(`run-pi: no directory ${options.cwd}`); return 2; }
-  if (!existsSync(options.brief)) { console.error(`run-pi: no brief ${options.brief}`); return 2; }
+  if (!existsSync(options.cwd) || !statSync(options.cwd).isDirectory()) return notStarted(`no directory ${options.cwd}`);
+  if (!existsSync(options.brief)) return notStarted(`no brief ${options.brief}`);
   const head = git(options.cwd, "rev-parse", "HEAD");
   const gitBefore = head === undefined ? undefined : { head, status: git(options.cwd, "status", "--porcelain") };
   if (gitBefore?.status && !options.readOnly && !options.allowDirty) {
-    console.error("run-pi: the working tree has uncommitted changes, so pi's changes could not be told apart;" +
+    return notStarted("the working tree has uncommitted changes, so pi's changes could not be told apart;" +
       " commit or stash them, use a separate worktree, or pass --allow-dirty");
-    return 2;
   }
   const logDir = options.logDir ?? mkdtempSync(join(tmpdir(), "pi-delegate-"));
   mkdirSync(join(logDir, "sessions"), { recursive: true });
@@ -130,41 +172,60 @@ async function main() {
   const tally = createTally();
   const events = createWriteStream(join(logDir, "events.jsonl"));
   const stderr = createWriteStream(join(logDir, "stderr.log"));
-  // pi runs in its own process group so a timeout also stops the commands it started.
+  // pi runs in its own process group so a stop also reaches the commands it started.
   const child = spawn(bin, args, { cwd: options.cwd, stdio: ["ignore", "pipe", "pipe"], detached: true,
     env: { ...process.env, PI_DELEGATE_DEPTH: String(depth + 1) } });
-  const stop = (signal) => { try { process.kill(-child.pid, signal); } catch {} };
-  for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"]) process.once(signal, () => { stop(signal); process.exit(130); });
+  const signalGroup = (signal) => { if (child.pid) try { process.kill(-child.pid, signal); } catch {} };
+  let ended; // "timeout" or "stopped" when this script ended the run
+  const end = (cause) => {
+    if (ended) return;
+    ended = cause;
+    signalGroup("SIGTERM");
+    setTimeout(() => signalGroup("SIGKILL"), 10_000).unref();
+  };
+  for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"]) process.on(signal, () => end("stopped"));
   let buffer = "";
+  child.stdout.setEncoding("utf8");
   child.stdout.on("data", (chunk) => {
     events.write(chunk);
     buffer += chunk;
-    let end;
-    while ((end = buffer.indexOf("\n")) >= 0) { tally.add(buffer.slice(0, end)); buffer = buffer.slice(end + 1); }
+    let newline;
+    while ((newline = buffer.indexOf("\n")) >= 0) { tally.add(buffer.slice(0, newline)); buffer = buffer.slice(newline + 1); }
   });
-  child.stderr.pipe(stderr);
-  let timedOut = false;
-  const timer = setTimeout(() => {
-    timedOut = true;
-    stop("SIGTERM");
-    setTimeout(() => stop("SIGKILL"), 10_000).unref();
-  }, options.timeoutMin * 60_000);
+  child.stderr.on("data", (chunk) => stderr.write(chunk));
+  const timer = setTimeout(() => end("timeout"), options.timeoutMin * 60_000);
   const { exitCode, spawnError } = await new Promise((done) => {
     child.on("error", (error) => done({ exitCode: undefined, spawnError: error }));
     child.on("close", (code) => done({ exitCode: code }));
+    // A command pi left running holds the output pipes open, so "close" may never come: allow a short drain, then stop it.
+    child.on("exit", (code) => {
+      clearTimeout(timer);
+      setTimeout(() => {
+        signalGroup("SIGTERM");
+        setTimeout(() => { signalGroup("SIGKILL"); child.stdout.destroy(); child.stderr.destroy(); done({ exitCode: code }); }, 2_000);
+      }, 3_000).unref();
+    });
   });
   clearTimeout(timer);
+  signalGroup("SIGTERM"); // background commands pi left behind, such as queued tests
   tally.add(buffer);
   await Promise.all([new Promise((r) => events.end(r)), new Promise((r) => stderr.end(r))]);
-  if (spawnError) {
-    console.error(`run-pi: could not start ${bin}: ${spawnError.message} (set PI_BIN to the pi binary)`);
-    return 1;
-  }
-  const failed = exitCode !== 0 || ["error", "aborted"].includes(tally.stopReason) || !Object.keys(tally.usage).length;
-  const status = timedOut ? "timeout" : failed ? "failed" : "completed";
+  if (spawnError) return notStarted(`could not start ${bin}: ${spawnError.message} (set PI_BIN to the pi binary)`, logDir);
+  const status = ended ?? (isRefusal(tally) ? "refused" : exitCode === 0 && tally.stopReason === "stop" ? "completed" : "failed");
+  // pi can fail before its first event; its last stderr lines are then the only explanation.
+  const error = tally.errorMessage ?? (status === "failed" ? readFileSync(join(logDir, "stderr.log"), "utf8").trim().slice(-400) : "");
   const gitAfter = gitBefore && { cwd: options.cwd, head: git(options.cwd, "rev-parse", "HEAD"), status: git(options.cwd, "status", "--porcelain") };
-  console.log(formatReport({ status, exitCode, seconds: Math.round((Date.now() - started) / 1000), tally, gitBefore, gitAfter, logDir }));
-  return status === "completed" ? 0 : status === "timeout" ? 124 : 1;
+  const changed = gitBefore && (gitAfter.head !== gitBefore.head || gitAfter.status !== gitBefore.status);
+  const seconds = Math.round((Date.now() - started) / 1000);
+  console.log(formatReport({ status, exitCode, seconds, tally, error, gitBefore, gitAfter, logDir }));
+  return finish({ status, reason: status === "failed" ? failureReason(tally, exitCode, error) : undefined, logDir, error: error || undefined,
+    responseId: tally.responseId, piExitCode: exitCode, seconds, changed, headBefore: gitBefore?.head, headAfter: gitAfter?.head,
+    usage: tally.usage, finalText: tally.finalText });
 }
 
-if (import.meta.url === `file://${process.argv[1]}` || process.argv[1]?.endsWith("run-pi.mjs")) process.exitCode = await main();
+if (import.meta.url === `file://${process.argv[1]}` || process.argv[1]?.endsWith("run-pi.mjs")) {
+  try { process.exitCode = await main(); } catch (error) {
+    console.error(error);
+    process.exitCode = finish({ status: "failed", reason: "script-error", error: String(error) });
+  }
+}

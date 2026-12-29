@@ -40,8 +40,8 @@ Do not use pi for work the runtime's own subagents can finish (inside pi, use it
 3. Write the brief to a file outside that checkout, so it does not show up as a change. Include the goal, exact scope and files, what not to touch, acceptance criteria, the command that verifies the result, and whether to commit locally. For a task that failed on the runtime's own tiers, add the prior attempts and the failing check output.
 4. Pick the model: omit `--model` so pi uses its configured default, the stronger model that is the reason to delegate. Pass another model with `--model` only for the quota or shell-only cases, when the task does not need the stronger model. Add `--thinking` if needed.
 5. Run `node <this skill>/scripts/run-pi.mjs --cwd <checkout> --brief <file> [--model <id>] [--read-only] [--timeout-min N]`. For long tasks, run it in the background and wait for it to exit.
-6. Read the short report: status, models and token use, tools used, new commits, uncommitted changes, the log folder, and pi's final answer. Exit code 0 means pi completed, 1 failed, 124 timed out, 2 refused or bad usage.
-7. Verify in the checkout: review the diff, run the acceptance command, and check that nothing outside scope changed. On failure, either fix it yourself or send a narrower brief once; do not loop.
+6. Read the end of the report: `outcome:` gives the status, exit code, and reason, and `next` lists sensible options. The report also has models and token use, tools used, new commits, uncommitted changes, the log folder, and pi's final answer. `result.json` in the log folder holds the same facts for scripts. Exit codes: 0 completed, 1 failed, 2 pi did not start, 3 refused by the model service, 124 timed out, 130 stopped by the caller.
+7. Decide the next step yourself; do not ask the user which helper should take over. On `completed`, review the diff, run the acceptance command, and check that nothing outside scope changed. On any other outcome, inspect partial changes first (`changed` in `result.json`), then finish the work with your own subagents, fix it yourself, send a narrower brief once, or drop it. Do not loop. Mention the switch in the final report.
 8. Integrate: merge or cherry-pick the verified branch, then remove the worktree and the log folder when no longer needed.
 
 ## Asks You?
@@ -62,7 +62,8 @@ Short briefs with exact file names save the worker's search time. Keep pi's defa
 
 ## Edge
 
-- Status `failed` with an `error:` line: usually the gateway, the model name, or quota. Check `stderr.log` in the log folder before retrying.
+- Status `failed` has a reason: `temporary` (service fault, one later call is fine), `quota`, `access` (login or key), `cut-off` (pi stopped before a final answer), `model-error`, `pi-exit`, `no-answer`, or `script-error`. Only `temporary` is worth the same call again.
+- Status `refused` (`Request blocked`): the model provider's safety check stopped the run. It gives no reason, and ordinary work can trigger it. Do not resend, reword, or split the brief to get past it. Give the same brief to one of the runtime's own subagents, or decide otherwise, and keep the response id so the user can report a wrong refusal.
 - Status `timeout`: pi was stopped, and partial changes may remain. Inspect or discard the checkout.
 - A completed run with no changes on a writing task: read the final answer; pi may have refused or misread the brief.
 - Project-local pi settings are ignored in print mode unless the project is trusted; pass `-- --approve` only for a repository you trust.

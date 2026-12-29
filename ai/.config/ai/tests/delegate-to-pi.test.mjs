@@ -1,7 +1,7 @@
 import { after, test } from "node:test";
 import assert from "node:assert/strict";
-import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { spawnSync } from "node:child_process";
+import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { spawn, spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -9,17 +9,18 @@ import { dirname, join } from "node:path";
 const script = join(dirname(fileURLToPath(import.meta.url)), "../skills/delegate-to-pi/scripts/run-pi.mjs");
 
 // A fake pi that records its arguments, edits and commits one file, and prints pi-style JSON events.
-function fakePi(root, { exit = 0, stopReason = "stop", sleep = 0 } = {}) {
+function fakePi(root, { exit = 0, stopReason = "stop", sleep = 0, errorMessage = "gateway said no", leftover = "" } = {}) {
   const bin = join(root, "fake-pi");
   const events = [
     { type: "tool_execution_start", toolName: "edit" },
     { type: "message_end", message: { role: "assistant", provider: "litellm", model: "small", stopReason,
       usage: { input: 100, cacheWrite: 20, cacheRead: 300, output: 7 }, content: [{ type: "text", text: "Fixed it; tests pass." }],
-      ...(stopReason === "error" && { errorMessage: "gateway said no" }) } },
+      ...(stopReason === "error" && { errorMessage, responseId: "resp_1" }) } },
   ];
   writeFileSync(bin, `#!/bin/sh
 printf '%s\\n' "$@" > "${root}/args.txt"
 echo "$PI_DELEGATE_DEPTH" > "${root}/depth.txt"
+${leftover}
 sleep ${sleep}
 echo fixed > file.txt && git add file.txt && git -c user.name=t -c user.email=t@t commit -qm "pi fix"
 ${events.map((event) => `echo '${JSON.stringify(event)}'`).join("\n")}
@@ -58,7 +59,9 @@ test("a completed run reports usage, tools, the new commit, and the final answer
   assert.match(result.stdout, /new commits:\n {2}[0-9a-f]+ pi fix/);
   assert.match(result.stdout, /working tree clean/);
   assert.match(result.stdout, /warning: 1 unparsable event line/);
-  assert.match(result.stdout, /Fixed it; tests pass\.\n$/);
+  assert.match(result.stdout, /Fixed it; tests pass\.\noutcome: completed \(exit 0\)/);
+  const saved = JSON.parse(readFileSync(join(fixture.root, "logs/result.json"), "utf8"));
+  assert.deepEqual([saved.status, saved.exitCode, saved.changed, saved.finalText], ["completed", 0, true, "Fixed it; tests pass."]);
   const args = readFileSync(join(fixture.root, "args.txt"), "utf8").split("\n");
   for (const expected of ["-p", "json", "--model", "litellm/small", "--exclude-tools", "subagent", `@${fixture.brief}`]) {
     assert.ok(args.includes(expected), `missing pi argument ${expected}`);
@@ -78,7 +81,69 @@ test("a model error or nonzero exit is reported as failed", () => {
   assert.equal(errored.status, 1);
   assert.match(errored.stdout, /^pi-delegate: failed/);
   assert.match(errored.stdout, /error: gateway said no/);
-  assert.equal(run(setup({ exit: 3 })).status, 1);
+  const crashed = run(setup({ exit: 3 }));
+  assert.equal(crashed.status, 1);
+  assert.match(crashed.stdout, /outcome: failed \(exit 1\), reason: pi-exit/);
+});
+
+test("a refusal by the model service gets its own status, exit code, and next step", () => {
+  const refused = run(setup({ stopReason: "error", errorMessage: "invalid_request_error: Request blocked." }));
+  assert.equal(refused.status, 3);
+  assert.match(refused.stdout, /^pi-delegate: refused/);
+  assert.match(refused.stdout, /error: invalid_request_error: Request blocked\./);
+  assert.match(refused.stdout, /response id: resp_1/);
+  assert.match(refused.stdout, /do not resend or reword it for pi/);
+  assert.match(refused.stdout, /new commits:\n {2}[0-9a-f]+ pi fix/, "partial work is still listed");
+});
+
+test("a failure names its reason so the caller can choose the next step", () => {
+  for (const [errorMessage, reason] of [["server_is_overloaded: try again later", "temporary"], ["litellm API error (502): 502 Bad Gateway", "temporary"],
+    ["usage_limit_reached", "quota"], ["401 Unauthorized", "access"], ["gateway said no", "model-error"]]) {
+    const result = run(setup({ stopReason: "error", errorMessage }));
+    assert.equal(result.status, 1);
+    assert.match(result.stdout, new RegExp(`reason: ${reason}\n`), errorMessage);
+  }
+});
+
+test("an answer that was cut off is not reported as completed", () => {
+  for (const stopReason of ["length", "toolUse"]) {
+    const result = run(setup({ stopReason }));
+    assert.equal(result.status, 1);
+    assert.match(result.stdout, /outcome: failed \(exit 1\), reason: cut-off/);
+  }
+});
+
+test("a pi that cannot start still ends with a report", () => {
+  const result = run({ ...setup(), bin: "/no/such/pi" });
+  assert.equal(result.status, 2);
+  assert.match(result.stdout, /outcome: not-started \(exit 2\)/);
+  assert.match(result.stderr, /could not start/);
+});
+
+test("a command pi leaves behind does not keep the caller waiting", () => {
+  const fixture = setup({ leftover: "sleep 60 &" });
+  const started = Date.now();
+  const result = run(fixture);
+  assert.equal(result.status, 0, result.stdout);
+  assert.ok(Date.now() - started < 20_000);
+
+  const quiet = setup({ leftover: `sleep 60 >/dev/null 2>&1 & echo $! > "$(dirname "$0")/left.pid"` });
+  assert.equal(run(quiet).status, 0);
+  const left = readFileSync(join(quiet.root, "left.pid"), "utf8").trim();
+  const state = spawnSync("ps", ["-o", "stat=", "-p", left], { encoding: "utf8" }).stdout.trim();
+  assert.ok(state === "" || state.startsWith("Z"), `left-behind command still runs: ${state}`);
+});
+
+test("a caller that stops the run still gets a report", async () => {
+  const fixture = setup({ sleep: 30 });
+  const child = spawn(process.execPath, [script, "--cwd", fixture.repo, "--brief", fixture.brief],
+    { env: { ...process.env, TMPDIR: fixture.root, PI_BIN: fixture.bin, PI_DELEGATE_DEPTH: "" } });
+  let out = "";
+  child.stdout.on("data", (chunk) => { out += chunk; });
+  while (!existsSync(join(fixture.root, "depth.txt"))) await new Promise((r) => setTimeout(r, 20));
+  child.kill("SIGTERM");
+  assert.equal(await new Promise((r) => child.on("close", r)), 130);
+  assert.match(out, /outcome: stopped \(exit 130\)/);
 });
 
 test("a run past its timeout is stopped and reported", () => {
@@ -92,6 +157,7 @@ test("nested delegation and dirty trees are refused before pi starts", () => {
   const nested = run(fixture, [], { PI_DELEGATE_DEPTH: "1" });
   assert.equal(nested.status, 2);
   assert.match(nested.stderr, /refusing nested delegation/);
+  assert.match(nested.stdout, /outcome: not-started \(exit 2\)/);
   writeFileSync(join(fixture.repo, "file.txt"), "local edit\n");
   const dirty = run(fixture);
   assert.equal(dirty.status, 2);
