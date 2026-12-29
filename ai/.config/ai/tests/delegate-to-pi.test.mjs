@@ -146,6 +146,40 @@ test("a caller that stops the run still gets a report", async () => {
   assert.match(out, /outcome: stopped \(exit 130\)/);
 });
 
+const resume = ({ bin, root }, from, args = []) => spawnSync(process.execPath, [script, "--resume-from", from, ...args],
+  { encoding: "utf8", env: { ...process.env, TMPDIR: root, PI_BIN: bin, PI_DELEGATE_DEPTH: "" } });
+
+test("pi can pick up a run that stopped partway", () => {
+  const fixture = setup({ stopReason: "error", errorMessage: "server_is_overloaded" });
+  const logs = (n) => join(fixture.root, `logs${n}`);
+  const first = run(fixture, ["--log-dir", logs(1)]);
+  assert.match(first.stdout, new RegExp(`--resume-from ${logs(1)}`));
+  writeFileSync(join(fixture.repo, "half.txt"), "half done\n");
+  const second = resume(fixture, logs(1), ["--log-dir", logs(2)]);
+  assert.match(second.stdout, /reason: temporary/, "partial work does not stop a resume");
+  const args = readFileSync(join(fixture.root, "args.txt"), "utf8").split("\n");
+  assert.ok(args.includes(`@${fixture.brief}`) && args.includes(`@${join(logs(2), "resume.md")}`));
+  const note = readFileSync(join(logs(2), "resume.md"), "utf8");
+  for (const expected of [/pi fix/, /half\.txt/, /temporary/, /do not redo/i]) assert.match(note, expected);
+  assert.match(resume(fixture, logs(2), ["--log-dir", logs(2)]).stderr, /different --log-dir/);
+  resume(fixture, logs(2), ["--log-dir", logs(3)]);
+  const fourth = resume(fixture, logs(3));
+  assert.equal(fourth.status, 2);
+  assert.match(fourth.stderr, /3 attempts/);
+});
+
+test("refused, finished, and unknown runs are not resumed", () => {
+  const refused = setup({ stopReason: "error", errorMessage: "invalid_request_error: Request blocked." });
+  assert.doesNotMatch(run(refused, ["--log-dir", join(refused.root, "logs")]).stdout, /--resume-from/);
+  const again = resume(refused, join(refused.root, "logs"));
+  assert.equal(again.status, 2);
+  assert.match(again.stderr, /refused/);
+  const done = setup();
+  run(done, ["--log-dir", join(done.root, "logs")]);
+  assert.match(resume(done, join(done.root, "logs")).stderr, /completed/);
+  assert.match(resume(done, join(done.root, "nowhere")).stderr, /no readable result\.json/);
+});
+
 test("a run past its timeout is stopped and reported", () => {
   const result = run(setup({ sleep: 5 }), ["--timeout-min", "0.01"]);
   assert.equal(result.status, 124);

@@ -7,7 +7,10 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
 const USAGE = `usage: run-pi.mjs --cwd DIR --brief FILE [--model ID] [--thinking LEVEL] [--read-only]
-  [--allow-dirty] [--allow-delegation] [--timeout-min N] [--log-dir DIR] [-- extra pi args]`;
+  [--allow-dirty] [--allow-delegation] [--timeout-min N] [--log-dir DIR] [-- extra pi args]
+       run-pi.mjs --resume-from LOG_DIR [options]   let pi pick up a run that stopped partway`;
+
+const MAX_ATTEMPTS = 3;
 
 const PREAMBLE = [
   "You are a delegated worker started non-interactively by another agent. Nobody can answer questions:",
@@ -16,6 +19,7 @@ const PREAMBLE = [
   "and do not launch subagents or start another pi process. The caller owns planning, review, and integration.",
   "Stay inside the brief's scope and this working directory. Do not push, publish, open pull requests, or deploy;",
   "commit locally only if the brief asks.",
+  "Write code out in full in each codemode call: do not save code as text and run it with eval. Saving plain values is fine.",
   "Finish with a short report: files changed, how you verified the change (commands and their results),",
   "assumptions, and anything left undone.",
 ].join(" ");
@@ -31,6 +35,7 @@ export function parseArgs(argv) {
     if (arg === "--") { options.extra = argv.slice(i + 1); break; }
     else if (arg === "--cwd") options.cwd = resolve(value());
     else if (arg === "--brief") options.brief = resolve(value());
+    else if (arg === "--resume-from") options.resumeFrom = resolve(value());
     else if (arg === "--model") options.model = value();
     else if (arg === "--thinking") options.thinking = value();
     else if (arg === "--log-dir") options.logDir = resolve(value());
@@ -40,7 +45,7 @@ export function parseArgs(argv) {
     else if (arg === "--allow-delegation") options.allowDelegation = true;
     else throw new Error(`unknown option ${arg}`);
   }
-  if (!options.cwd || !options.brief) throw new Error("--cwd and --brief are required");
+  if (!options.resumeFrom && (!options.cwd || !options.brief)) throw new Error("--cwd and --brief are required");
   if (!(options.timeoutMin > 0)) throw new Error("--timeout-min must be a positive number");
   return options;
 }
@@ -57,12 +62,12 @@ const NEXT = {
   completed: "run the acceptance check yourself before you accept the work",
   "not-started": "fix the cause named above and call again, or do the task another way; pi did no work",
   refused: "the model service refused this task; do not resend or reword it for pi. Give the same brief to one of your own subagents, do it yourself, or drop it",
-  timeout: "continue from the partial work, send a narrower brief, or use your own subagent",
-  stopped: "the caller stopped the run; continue from the partial work or discard it",
-  temporary: "a passing service fault; call again once, later, or use your own subagent",
+  timeout: "look at what was done, then let pi pick it up",
+  stopped: "the caller stopped the run; look at what was done, then let pi pick it up or discard it",
+  temporary: "a passing service fault; look at what was done, then let pi pick it up",
   quota: "pi's model has no quota left; use your own subagent, or wait for the reset",
   access: "pi's login or key was not accepted, so another call will fail too; use your own subagent and report the login problem",
-  "cut-off": "pi stopped before it finished; continue from the partial work or send a narrower brief once",
+  "cut-off": "pi stopped before it finished; look at what was done, then let pi pick it up",
   failed: "read the error and stderr.log; send a corrected brief once, or use your own subagent",
 };
 const EXIT = { completed: 0, failed: 1, "not-started": 2, refused: 3, timeout: 124, stopped: 130 };
@@ -77,10 +82,42 @@ function failureReason(tally, exitCode, error) {
   return Object.keys(tally.usage).length ? "cut-off" : "no-answer";
 }
 
+// A refusal is never resumed: that would resend work the model service said no to. Quota and access faults need a fix first.
+const canResume = (status, reason) => ["timeout", "stopped"].includes(status) || ["temporary", "cut-off"].includes(reason);
+
+// Loads the earlier run's result.json, or returns the reason pi may not pick it up.
+function loadPrevious(from, logDir) {
+  let previous;
+  try { previous = JSON.parse(readFileSync(join(from, "result.json"), "utf8")); } catch { return { problem: `no readable result.json in ${from}` }; }
+  if (!previous.cwd || !previous.brief) return { problem: `the run in ${from} did not record its checkout and brief` };
+  if (previous.status === "refused") return { problem: "the model service refused that run, so pi may not pick it up; use your own subagent" };
+  if (!canResume(previous.status, previous.reason)) return { problem: `that run ended as ${previous.reason ?? previous.status}, so there is nothing for pi to pick up as is` };
+  if ((previous.attempt ?? 1) >= MAX_ATTEMPTS) return { problem: `pi already had ${MAX_ATTEMPTS} attempts at this task; use your own subagent` };
+  if (logDir === from) return { problem: "a resumed run needs a different --log-dir" };
+  return { previous };
+}
+
+// Tells the new pi what the stopped run left in the checkout.
+function resumeNote(previous, cwd) {
+  const base = previous.firstHead ?? previous.headBefore;
+  const block = (text) => `\n\`\`\`\n${text || "(none)"}\n\`\`\`\n`;
+  return ["# Pick up unfinished work", "",
+    `An earlier worker started this same brief in this checkout and stopped before the end (${previous.reason ?? previous.status}).`,
+    "First look at what is already done: read the commits and changes below and compare them with the brief.",
+    "Keep work that is correct, do not redo it, fix what is half done, and finish the rest. Then verify the whole brief, not only your part.",
+    "", "Commits so far:", block(base && git(cwd, "log", "--oneline", `${base}..HEAD`)),
+    "Uncommitted changes:", block(git(cwd, "status", "--porcelain")),
+    "The earlier worker's last words (a claim to check, not a fact):", block((previous.finalText ?? "").slice(-3000))].join("\n");
+}
+
 // Every ending goes through here: one last line and, when there is a log folder, result.json.
 function finish({ status, reason, logDir, ...details }) {
   const exitCode = EXIT[status];
-  const next = NEXT[reason] ?? NEXT[status];
+  let next = NEXT[reason] ?? NEXT[status];
+  if (logDir && canResume(status, reason)) {
+    next += (details.attempt ?? 1) < MAX_ATTEMPTS ? `: run-pi.mjs --resume-from ${logDir}` :
+      `. pi has had ${MAX_ATTEMPTS} attempts, so finish the rest with your own subagent instead`;
+  }
   if (logDir) {
     try { writeFileSync(join(logDir, "result.json"), `${JSON.stringify({ status, reason, exitCode, next, logDir, ...details }, null, 2)}\n`); }
     catch (error) { console.error(`run-pi: could not save result.json: ${error.message}`); }
@@ -147,6 +184,18 @@ export function formatReport({ status, exitCode, seconds, tally, error, gitBefor
 async function main() {
   let options;
   try { options = parseArgs(process.argv.slice(2)); } catch (error) { return notStarted(`${error.message}\n${USAGE}`); }
+  let previous;
+  if (options.resumeFrom) {
+    const loaded = loadPrevious(options.resumeFrom, options.logDir);
+    if (loaded.problem) return notStarted(loaded.problem);
+    previous = loaded.previous;
+    options.cwd ??= previous.cwd;
+    options.brief ??= previous.brief;
+    options.model ??= previous.model;
+    options.thinking ??= previous.thinking;
+    options.readOnly ||= previous.readOnly;
+    options.allowDirty = true; // the partial work is the point of a resume
+  }
   const depth = Number(process.env.PI_DELEGATE_DEPTH ?? 0);
   if (depth >= 1 && !options.allowDelegation) {
     return notStarted("refusing nested delegation (PI_DELEGATE_DEPTH is set); pass --allow-delegation to override");
@@ -161,11 +210,14 @@ async function main() {
   }
   const logDir = options.logDir ?? mkdtempSync(join(tmpdir(), "pi-delegate-"));
   mkdirSync(join(logDir, "sessions"), { recursive: true });
+  const note = previous && join(logDir, "resume.md");
+  if (note) writeFileSync(note, resumeNote(previous, options.cwd));
   const args = ["-p", "--mode", "json", "--session-dir", join(logDir, "sessions"), "--append-system-prompt", PREAMBLE,
     ...(options.model ? ["--model", options.model] : []), ...(options.thinking ? ["--thinking", options.thinking] : []),
     ...(options.readOnly ? ["--tools", "read,grep,find,ls"] : []),
     ...(options.allowDelegation ? [] : ["--exclude-tools", "subagent"]),
-    ...options.extra, `@${options.brief}`, "Carry out the task in the attached brief."];
+    ...options.extra, `@${options.brief}`, ...(note ? [`@${note}`] : []),
+    note ? "Pick up the task in the attached brief; the second file says what is already done." : "Carry out the task in the attached brief."];
   // Spawning by name finds the binary on PATH, never a shell function or alias that wraps it.
   const bin = process.env.PI_BIN ?? "pi";
   const started = Date.now();
@@ -219,7 +271,9 @@ async function main() {
   const seconds = Math.round((Date.now() - started) / 1000);
   console.log(formatReport({ status, exitCode, seconds, tally, error, gitBefore, gitAfter, logDir }));
   return finish({ status, reason: status === "failed" ? failureReason(tally, exitCode, error) : undefined, logDir, error: error || undefined,
-    responseId: tally.responseId, piExitCode: exitCode, seconds, changed, headBefore: gitBefore?.head, headAfter: gitAfter?.head,
+    responseId: tally.responseId, piExitCode: exitCode, seconds, changed, attempt: (previous?.attempt ?? 0) + 1,
+    cwd: options.cwd, brief: options.brief, model: options.model, thinking: options.thinking, readOnly: options.readOnly,
+    firstHead: previous?.firstHead ?? gitBefore?.head, headBefore: gitBefore?.head, headAfter: gitAfter?.head,
     usage: tally.usage, finalText: tally.finalText });
 }
 

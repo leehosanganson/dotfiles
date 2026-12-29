@@ -26,7 +26,7 @@ Do not use pi for work the runtime's own subagents can finish (inside pi, use it
 
 ## Strict
 
-- Run the bundled [`scripts/run-pi.mjs`](scripts/run-pi.mjs). It starts the real pi binary in print mode, never a shell function or alias that wraps it, and adds a worker preamble: no questions, no further delegation, no push or publish, commit only if the brief says so.
+- Run the bundled [`scripts/run-pi.mjs`](scripts/run-pi.mjs). It starts the real pi binary in print mode, never a shell function or alias that wraps it, and adds a worker preamble: no questions, no further delegation, no push or publish, commit only if the brief says so, and no code saved as text and run with `eval` in codemode.
 - pi in print mode runs its tools, including shell commands, without asking. Give it a disposable checkout or a separate worktree for any task that writes, never the user's only working copy of unrelated work. The script refuses a dirty working tree unless `--allow-dirty` is passed.
 - Use `--read-only` for investigation; it limits pi to read, grep, find, and ls.
 - Do not put keys or secrets in the brief or on the command line. pi reads its own credentials.
@@ -41,7 +41,7 @@ Do not use pi for work the runtime's own subagents can finish (inside pi, use it
 4. Pick the model: omit `--model` so pi uses its configured default, the stronger model that is the reason to delegate. Pass another model with `--model` only for the quota or shell-only cases, when the task does not need the stronger model. Add `--thinking` if needed.
 5. Run `node <this skill>/scripts/run-pi.mjs --cwd <checkout> --brief <file> [--model <id>] [--read-only] [--timeout-min N]`. For long tasks, run it in the background and wait for it to exit.
 6. Read the end of the report: `outcome:` gives the status, exit code, and reason, and `next` lists sensible options. The report also has models and token use, tools used, new commits, uncommitted changes, the log folder, and pi's final answer. `result.json` in the log folder holds the same facts for scripts. Exit codes: 0 completed, 1 failed, 2 pi did not start, 3 refused by the model service, 124 timed out, 130 stopped by the caller.
-7. Decide the next step yourself; do not ask the user which helper should take over. On `completed`, review the diff, run the acceptance command, and check that nothing outside scope changed. On any other outcome, inspect partial changes first (`changed` in `result.json`), then finish the work with your own subagents, fix it yourself, send a narrower brief once, or drop it. Do not loop. Mention the switch in the final report.
+7. Decide the next step yourself; do not ask the user which helper should take over. On `completed`, review the diff, run the acceptance command, and check that nothing outside scope changed. On `timeout`, `stopped`, `temporary`, or `cut-off`, look at what has been done (commits, diff, `finalText`), undo anything wrong, then let pi pick it up with `node <this skill>/scripts/run-pi.mjs --resume-from <log dir>`. It reuses the checkout, brief, and model, accepts the partial changes, and tells pi what is done so it only finishes the rest. Pass `--brief` with a narrower brief if the first was too big, and a longer `--timeout-min` after a timeout. The script allows three attempts in total. On `refused`, `quota`, or `access`, look at what has been done and finish that task with your own subagents; later, separate tasks may still go to pi after a refusal. Mention any switch in the final report.
 8. Integrate: merge or cherry-pick the verified branch, then remove the worktree and the log folder when no longer needed.
 
 ## Asks You?
@@ -62,7 +62,7 @@ Short briefs with exact file names save the worker's search time. Keep pi's defa
 
 ## Edge
 
-- Status `failed` has a reason: `temporary` (service fault, one later call is fine), `quota`, `access` (login or key), `cut-off` (pi stopped before a final answer), `model-error`, `pi-exit`, `no-answer`, or `script-error`. Only `temporary` is worth the same call again.
+- Status `failed` has a reason: `temporary` (service fault, one later call is fine), `quota`, `access` (login or key), `cut-off` (pi stopped before a final answer), `model-error`, `pi-exit`, `no-answer`, or `script-error`. pi can pick up `temporary` and `cut-off` runs with `--resume-from`.
 - Status `refused` (`Request blocked`): the model provider's safety check stopped the run. It gives no reason, and ordinary work can trigger it. Do not resend, reword, or split the brief to get past it. Give the same brief to one of the runtime's own subagents, or decide otherwise, and keep the response id so the user can report a wrong refusal.
 - Status `timeout`: pi was stopped, and partial changes may remain. Inspect or discard the checkout.
 - A completed run with no changes on a writing task: read the final answer; pi may have refused or misread the brief.
