@@ -9,7 +9,7 @@ import { dirname, join } from "node:path";
 const script = join(dirname(fileURLToPath(import.meta.url)), "../skills/delegate-to-pi/scripts/run-pi.mjs");
 
 // A fake pi that records its arguments, edits and commits one file, and prints pi-style JSON events.
-function fakePi(root, { exit = 0, stopReason = "stop", sleep = 0, errorMessage = "gateway said no", leftover = "" } = {}) {
+function fakePi(root, { exit = 0, stopReason = "stop", sleep = 0, errorMessage = "gateway said no", leftover = "", blocks = 0 } = {}) {
   const bin = join(root, "fake-pi");
   const events = [
     { type: "tool_execution_start", toolName: "edit" },
@@ -17,11 +17,21 @@ function fakePi(root, { exit = 0, stopReason = "stop", sleep = 0, errorMessage =
       usage: { input: 100, cacheWrite: 20, cacheRead: 300, output: 7 }, content: [{ type: "text", text: "Fixed it; tests pass." }],
       ...(stopReason === "error" && { errorMessage, responseId: "resp_1" }) } },
   ];
+  const blocked = JSON.stringify({ type: "message_end", message: { role: "assistant", stopReason: "error", content: [],
+    errorMessage: "invalid_request_error: Request blocked.", responseId: "resp_1" } });
   writeFileSync(bin, `#!/bin/sh
+echo call >> "${root}/calls.txt"
+calls=$(wc -l < "${root}/calls.txt")
 printf '%s\\n' "$@" > "${root}/args.txt"
 echo "$PI_DELEGATE_DEPTH" > "${root}/depth.txt"
 ${leftover}
 sleep ${sleep}
+if [ "$calls" -le ${blocks} ]; then
+  mkdir -p "${root}/logs/sessions" && touch "${root}/logs/sessions/s1.jsonl"
+  echo half > half.txt
+  echo '${blocked}'
+  exit 1
+fi
 echo fixed > file.txt && git add file.txt && git -c user.name=t -c user.email=t@t commit -qm "pi fix"
 ${events.map((event) => `echo '${JSON.stringify(event)}'`).join("\n")}
 echo 'not json'
@@ -94,6 +104,43 @@ test("a refusal by the model service gets its own status, exit code, and next st
   assert.match(refused.stdout, /response id: resp_1/);
   assert.match(refused.stdout, /do not resend or reword it for pi/);
   assert.match(refused.stdout, /new commits:\n {2}[0-9a-f]+ pi fix/, "partial work is still listed");
+});
+
+const blockedRun = (options, args = [], wait = "0") => {
+  const fixture = setup(options);
+  const logs = join(fixture.root, "logs");
+  const started = Date.now();
+  const result = run(fixture, ["--log-dir", logs, ...args], { PI_DELEGATE_CONTINUE_WAIT_MS: wait });
+  const read = (name) => readFileSync(join(fixture.root, name), "utf8").trim().split("\n");
+  return { result, logs, calls: read("calls.txt").length, args: read("args.txt"), ms: Date.now() - started,
+    saved: JSON.parse(readFileSync(join(logs, "result.json"), "utf8")) };
+};
+
+test("a blocked run continues the same session and can still complete", () => {
+  const { result, logs, calls, args, saved } = blockedRun({ blocks: 1 }, ["--model", "litellm/small"]);
+  assert.equal(result.status, 0, result.stdout);
+  assert.equal(calls, 2);
+  assert.equal(args[args.indexOf("--session") + 1], join(logs, "sessions/s1.jsonl"));
+  assert.ok(args.includes("litellm/small") && args.includes("subagent"), "the continue keeps the first run's settings");
+  assert.ok(!args.some((arg) => arg.startsWith("@")), "the brief is not sent again");
+  assert.match(result.stdout, /blocks: the model service stopped 1 request\(s\); pi continued the session 1 time/);
+  assert.doesNotMatch(result.stdout, /^error:/m);
+  assert.deepEqual([saved.status, saved.blocks, saved.continues], ["completed", ["resp_1"], 1]);
+});
+
+test("a run that stays blocked ends as refused after two continues", () => {
+  const { result, calls, saved } = blockedRun({ blocks: 9 });
+  assert.equal(result.status, 3);
+  assert.equal(calls, 3);
+  assert.match(result.stdout, /outcome: refused \(exit 3\)/);
+  assert.deepEqual([saved.blocks.length, saved.continues], [3, 2]);
+});
+
+test("the time limit also covers the wait before a continue", () => {
+  const { result, calls, ms } = blockedRun({ blocks: 9 }, ["--timeout-min", "0.02"], "60000");
+  assert.equal(result.status, 124);
+  assert.equal(calls, 1);
+  assert.ok(ms < 20_000);
 });
 
 test("a failure names its reason so the caller can choose the next step", () => {

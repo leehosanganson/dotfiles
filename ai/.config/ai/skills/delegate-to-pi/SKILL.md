@@ -63,7 +63,7 @@ Short briefs with exact file names save the worker's search time. Keep pi's defa
 ## Edge
 
 - Status `failed` has a reason: `temporary` (service fault, one later call is fine), `quota`, `access` (login or key), `cut-off` (pi stopped before a final answer), `model-error`, `pi-exit`, `no-answer`, or `script-error`. pi can pick up `temporary` and `cut-off` runs with `--resume-from`.
-- Status `refused` (`Request blocked`): the model provider's safety check stopped the run. It gives no reason, and ordinary work can trigger it. Do not resend, reword, or split the brief to get past it. Give the same brief to one of the runtime's own subagents, or decide otherwise, and keep the response id so the user can report a wrong refusal.
+- Status `refused` (`Request blocked`): the model provider's safety check kept stopping the run. It gives no reason, and ordinary work can trigger it. The script already continued the same session, unchanged, up to two times; a `blocks:` line in any report says how often that happened. Do not resend, reword, or split the brief to get past it. Give the same brief to one of the runtime's own subagents, or decide otherwise, and keep the response ids so the user can report a wrong refusal.
 - Status `timeout`: pi was stopped, and partial changes may remain. Inspect or discard the checkout.
 - A completed run with no changes on a writing task: read the final answer; pi may have refused or misread the brief.
 - Project-local pi settings are ignored in print mode unless the project is trusted; pass `-- --approve` only for a repository you trust.

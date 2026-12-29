@@ -2,7 +2,7 @@
 // Run one bounded task in a headless pi process and print a short report.
 // The full event stream, stderr, and session stay on disk so the caller's context only holds the summary.
 import { spawn, spawnSync } from "node:child_process";
-import { createWriteStream, existsSync, mkdirSync, mkdtempSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { createWriteStream, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
@@ -11,6 +11,10 @@ const USAGE = `usage: run-pi.mjs --cwd DIR --brief FILE [--model ID] [--thinking
        run-pi.mjs --resume-from LOG_DIR [options]   let pi pick up a run that stopped partway`;
 
 const MAX_ATTEMPTS = 3;
+// The service's check also stops ordinary work, and its own client tries again after a block. So pi continues the same
+// session, unchanged, this many times. A job that is still blocked after that ends as refused.
+const MAX_CONTINUES = 2;
+const CONTINUE_WAIT_MS = Number(process.env.PI_DELEGATE_CONTINUE_WAIT_MS ?? 20_000);
 
 const PREAMBLE = [
   "You are a delegated worker started non-interactively by another agent. Nobody can answer questions:",
@@ -61,7 +65,7 @@ export const isRefusal = (tally) => tally.stopReason === "error" && /\brequest b
 const NEXT = {
   completed: "run the acceptance check yourself before you accept the work",
   "not-started": "fix the cause named above and call again, or do the task another way; pi did no work",
-  refused: "the model service refused this task; do not resend or reword it for pi. Give the same brief to one of your own subagents, do it yourself, or drop it",
+  refused: "the model service kept refusing this task after pi continued it; do not resend or reword it for pi. Give the same brief to one of your own subagents, do it yourself, or drop it",
   timeout: "look at what was done, then let pi pick it up",
   stopped: "the caller stopped the run; look at what was done, then let pi pick it up or discard it",
   temporary: "a passing service fault; look at what was done, then let pi pick it up",
@@ -82,7 +86,7 @@ function failureReason(tally, exitCode, error) {
   return Object.keys(tally.usage).length ? "cut-off" : "no-answer";
 }
 
-// A refusal is never resumed: that would resend work the model service said no to. Quota and access faults need a fix first.
+// A refused run already had its continues, so it is not resumed again. Quota and access faults need a fix first.
 const canResume = (status, reason) => ["timeout", "stopped"].includes(status) || ["temporary", "cut-off"].includes(reason);
 
 // Loads the earlier run's result.json, or returns the reason pi may not pick it up.
@@ -133,7 +137,7 @@ function notStarted(message, logDir) {
 
 // Sums assistant usage per model and keeps the last answer and stop reason from pi's JSON event stream.
 export function createTally() {
-  const tally = { usage: {}, tools: {}, finalText: "", stopReason: undefined, errorMessage: undefined, badLines: 0 };
+  const tally = { usage: {}, tools: {}, finalText: "", stopReason: undefined, errorMessage: undefined, blocks: [], continues: 0, badLines: 0 };
   tally.add = (line) => {
     if (!line.trim()) return;
     let event;
@@ -157,6 +161,7 @@ export function createTally() {
     tally.stopReason = message.stopReason;
     tally.errorMessage = message.errorMessage;
     tally.responseId = message.responseId;
+    if (isRefusal(tally)) tally.blocks.push(message.responseId ?? "unknown");
   };
   return tally;
 }
@@ -168,7 +173,10 @@ export function formatReport({ status, exitCode, seconds, tally, error, gitBefor
   lines.push(`models: ${models.join("; ") || "no assistant messages"}`);
   lines.push(`tools: ${Object.entries(tally.tools).map(([name, count]) => `${name} ${count}`).join(", ") || "none"}`);
   if (error) lines.push(`error: ${error}`);
-  if (status === "refused" && tally.responseId) lines.push(`response id: ${tally.responseId}`);
+  if (tally.blocks.length) {
+    lines.push(`blocks: the model service stopped ${tally.blocks.length} request(s); pi continued the session ${tally.continues} time(s)`);
+    for (const id of tally.blocks) lines.push(`response id: ${id}`);
+  }
   if (tally.badLines) lines.push(`warning: ${tally.badLines} unparsable event line(s)`);
   if (gitBefore) {
     const commits = gitAfter.head && gitAfter.head !== gitBefore.head ?
@@ -212,11 +220,12 @@ async function main() {
   mkdirSync(join(logDir, "sessions"), { recursive: true });
   const note = previous && join(logDir, "resume.md");
   if (note) writeFileSync(note, resumeNote(previous, options.cwd));
-  const args = ["-p", "--mode", "json", "--session-dir", join(logDir, "sessions"), "--append-system-prompt", PREAMBLE,
+  const flags = ["-p", "--mode", "json", "--session-dir", join(logDir, "sessions"), "--append-system-prompt", PREAMBLE,
     ...(options.model ? ["--model", options.model] : []), ...(options.thinking ? ["--thinking", options.thinking] : []),
     ...(options.readOnly ? ["--tools", "read,grep,find,ls"] : []),
     ...(options.allowDelegation ? [] : ["--exclude-tools", "subagent"]),
-    ...options.extra, `@${options.brief}`, ...(note ? [`@${note}`] : []),
+    ...options.extra];
+  const firstArgs = [...flags, `@${options.brief}`, ...(note ? [`@${note}`] : []),
     note ? "Pick up the task in the attached brief; the second file says what is already done." : "Carry out the task in the attached brief."];
   // Spawning by name finds the binary on PATH, never a shell function or alias that wraps it.
   const bin = process.env.PI_BIN ?? "pi";
@@ -224,43 +233,67 @@ async function main() {
   const tally = createTally();
   const events = createWriteStream(join(logDir, "events.jsonl"));
   const stderr = createWriteStream(join(logDir, "stderr.log"));
-  // pi runs in its own process group so a stop also reaches the commands it started.
-  const child = spawn(bin, args, { cwd: options.cwd, stdio: ["ignore", "pipe", "pipe"], detached: true,
-    env: { ...process.env, PI_DELEGATE_DEPTH: String(depth + 1) } });
-  const signalGroup = (signal) => { if (child.pid) try { process.kill(-child.pid, signal); } catch {} };
+  let child;
+  const signalGroup = (signal) => { if (child?.pid) try { process.kill(-child.pid, signal); } catch {} };
   let ended; // "timeout" or "stopped" when this script ended the run
+  let wake; // cuts the wait before a continue short
   const end = (cause) => {
     if (ended) return;
     ended = cause;
+    wake?.();
     signalGroup("SIGTERM");
     setTimeout(() => signalGroup("SIGKILL"), 10_000).unref();
   };
   for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"]) process.on(signal, () => end("stopped"));
-  let buffer = "";
-  child.stdout.setEncoding("utf8");
-  child.stdout.on("data", (chunk) => {
-    events.write(chunk);
-    buffer += chunk;
-    let newline;
-    while ((newline = buffer.indexOf("\n")) >= 0) { tally.add(buffer.slice(0, newline)); buffer = buffer.slice(newline + 1); }
-  });
-  child.stderr.on("data", (chunk) => stderr.write(chunk));
-  const timer = setTimeout(() => end("timeout"), options.timeoutMin * 60_000);
-  const { exitCode, spawnError } = await new Promise((done) => {
-    child.on("error", (error) => done({ exitCode: undefined, spawnError: error }));
-    child.on("close", (code) => done({ exitCode: code }));
-    // A command pi left running holds the output pipes open, so "close" may never come: allow a short drain, then stop it.
-    child.on("exit", (code) => {
-      clearTimeout(timer);
-      setTimeout(() => {
-        signalGroup("SIGTERM");
-        setTimeout(() => { signalGroup("SIGKILL"); child.stdout.destroy(); child.stderr.destroy(); done({ exitCode: code }); }, 2_000);
-      }, 3_000).unref();
+  const timer = setTimeout(() => end("timeout"), options.timeoutMin * 60_000); // covers the continues too
+
+  const runPi = async (args) => {
+    // pi runs in its own process group so a stop also reaches the commands it started.
+    const current = child = spawn(bin, args, { cwd: options.cwd, stdio: ["ignore", "pipe", "pipe"], detached: true,
+      env: { ...process.env, PI_DELEGATE_DEPTH: String(depth + 1) } });
+    let buffer = "";
+    current.stdout.setEncoding("utf8");
+    current.stdout.on("data", (chunk) => {
+      events.write(chunk);
+      buffer += chunk;
+      let newline;
+      while ((newline = buffer.indexOf("\n")) >= 0) { tally.add(buffer.slice(0, newline)); buffer = buffer.slice(newline + 1); }
     });
-  });
+    current.stderr.on("data", (chunk) => stderr.write(chunk));
+    const result = await new Promise((done) => {
+      current.on("error", (error) => done({ exitCode: undefined, spawnError: error }));
+      current.on("close", (code) => done({ exitCode: code }));
+      // A command pi left running holds the output pipes open, so "close" may never come: allow a short drain, then stop it.
+      current.on("exit", (code) => {
+        setTimeout(() => {
+          if (child !== current) return;
+          signalGroup("SIGTERM");
+          setTimeout(() => {
+            if (child !== current) return;
+            signalGroup("SIGKILL"); current.stdout.destroy(); current.stderr.destroy(); done({ exitCode: code });
+          }, 2_000);
+        }, 3_000).unref();
+      });
+    });
+    signalGroup("SIGTERM"); // background commands pi left behind, such as queued tests
+    child = undefined;
+    tally.add(buffer);
+    return result;
+  };
+
+  let { exitCode, spawnError } = await runPi(firstArgs);
+  while (!ended && !spawnError && isRefusal(tally) && tally.continues < MAX_CONTINUES) {
+    const session = readdirSync(join(logDir, "sessions")).filter((name) => name.endsWith(".jsonl")).sort().at(-1);
+    if (!session) break;
+    let pause;
+    await new Promise((done) => { wake = done; pause = setTimeout(done, CONTINUE_WAIT_MS); });
+    clearTimeout(pause);
+    if (ended) break;
+    tally.continues++;
+    tally.stopReason = tally.errorMessage = tally.responseId = undefined;
+    ({ exitCode, spawnError } = await runPi([...flags, "--session", join(logDir, "sessions", session), "Continue the task from where you stopped."]));
+  }
   clearTimeout(timer);
-  signalGroup("SIGTERM"); // background commands pi left behind, such as queued tests
-  tally.add(buffer);
   await Promise.all([new Promise((r) => events.end(r)), new Promise((r) => stderr.end(r))]);
   if (spawnError) return notStarted(`could not start ${bin}: ${spawnError.message} (set PI_BIN to the pi binary)`, logDir);
   const status = ended ?? (isRefusal(tally) ? "refused" : exitCode === 0 && tally.stopReason === "stop" ? "completed" : "failed");
@@ -274,7 +307,7 @@ async function main() {
     responseId: tally.responseId, piExitCode: exitCode, seconds, changed, attempt: (previous?.attempt ?? 0) + 1,
     cwd: options.cwd, brief: options.brief, model: options.model, thinking: options.thinking, readOnly: options.readOnly,
     firstHead: previous?.firstHead ?? gitBefore?.head, headBefore: gitBefore?.head, headAfter: gitAfter?.head,
-    usage: tally.usage, finalText: tally.finalText });
+    blocks: tally.blocks, continues: tally.continues, usage: tally.usage, finalText: tally.finalText });
 }
 
 if (import.meta.url === `file://${process.argv[1]}` || process.argv[1]?.endsWith("run-pi.mjs")) {
