@@ -1,0 +1,60 @@
+---
+name: design-mockup
+description: >-
+  Show what a product will look like after a feature is built: draw its screens in
+  an open source, Figma-like design file, then export pictures and a short film
+  of the main step for the issue. Works from a copy of the running page or from a
+  small sketch. Use when an issue, feature brief, or design needs a mock-up. Don't
+  use to decide what to build (use /product-design), to build the screen (use
+  /frontend-design), or to film a finished product.
+---
+
+## When
+
+Use when the form of a feature is picked, or two or three forms must be compared, and people need to see the result before the work starts. `/product-design` and `/frontend-design` call it for their pictures. Do not use for a repair with one obvious look: a picture of the current screen with a note is enough.
+
+## Strict
+
+- Sample data only. A design file, its hidden layers, and its pictures are often public: no real names, addresses, keys, or customer text.
+- Show the picked behavior truthfully. A film shows only steps that the user stories promise, and the text beside it says that it is a drawing.
+- Draw on the project's real screen when there is one, so that size, type, color, and spacing are right. Never copy another product's name, artwork, or exact screens.
+- The design file is the source. Export pictures and film from it again after a change; do not retouch a picture.
+- Work in a scratch folder. Do not add the design tool to the project's dependencies.
+- Look at every exported picture and at pictures from the start, middle, and end of each film before you show them.
+
+## Steps
+
+1. **Set up once.** The tool is OpenPencil (MIT licence). It opens and writes Figma's `.fig` files, and its command line works without a window. Follow [the setup and command notes](references/openpencil.md).
+2. **List the states.** From the user stories, name the two to four moments that explain the feature: before, after the main action, and the one state that is easy to misunderstand. Choose the sizes that matter, usually a computer and a phone.
+3. **Get the starting screen.**
+   - A web app that runs: take a copy with [`scripts/snapshot.mjs`](scripts/snapshot.mjs), with sample data and at the size you picked.
+   - No screen yet, or not a web app: write a small HTML sketch with natural example data and the product's colors and fonts. A command line or message is a sketch as well: show the command and its output.
+4. **Draw.** Import the page as a design file. Change it into the first state, copy that frame for each next state, and change only what differs. Copying matters: the film finds a moving layer by its place in the layer tree. Give frames numbered names, such as `1 Both open`.
+5. **Export the pictures.** One picture per state at double size. Compare the first one with the real screen, and correct what the import changed.
+6. **Make the film** when something moves, opens, or changes after a press. Describe the steps in a small file and run [`scripts/film.mjs`](scripts/film.mjs). Keep it under ten seconds. It writes an animated picture, which plays inside an issue, and an MP4 file.
+7. **Store and link.** Put the design file, pictures, and film where the project keeps mock-ups, and link them by a fixed version. If the project has no such place, propose a separate branch that is never merged. Add them to the issue through `/github-ops`, open the issue, and see that each picture shows and the film plays.
+
+## Asks You?
+
+No, when the form is picked: draw it and show it. Ask before installing something for the whole computer, and before adding a new storage place to a project.
+
+## Output
+
+The design file, one picture for each state and size, and a short film when something moves, stored and linked by a fixed version. Say which parts are a copy of the real screen and which are new.
+
+## Best Size
+
+One feature: two to four states and one film. Split a flow with several goals into one film each.
+
+## Speed
+
+Rough is fine while forms are compared: one picture each, no film. Give only the picked form its states and film. Reuse the design file of the last feature on the same screen.
+
+## Edge
+
+- **No browser automation in the project:** import a saved HTML page or a sketch directly, and skip the film or run the script from a scratch folder that has Playwright.
+- **A native or game screen:** place a screenshot as the background of the frame and draw only the new parts on top.
+- **Dark and light:** draw one. Add the other only when the feature changes colors.
+- **The import looks wrong:** read the known limits in the notes. If one part keeps failing, replace it with a small picture.
+- **The tool cannot run:** use pictures of an HTML sketch and say that there is no design file.
+- **A person wants to edit it:** the same file opens in OpenPencil's app and in Figma. Take their file back as the new source.

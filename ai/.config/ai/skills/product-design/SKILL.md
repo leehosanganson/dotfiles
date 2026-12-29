@@ -25,12 +25,12 @@ Use at the start of a feature that changes what people can do, when its value, i
 
 1. **Name the job.** One sentence each: who has the problem, what they try to do, what happens today, and what is better afterwards. Check the project's vision, product brief, and earlier decisions, and say where the idea fits or conflicts.
 2. **Look at what exists.** Try the nearest thing in the running product. When useful, look at how two or three other products solve the job, and note what to learn and what to avoid.
-3. **Mock up two or three forms.** Show the one or two screens or steps that matter most, with natural example data. One of them is the smallest thing that would help. For a feature without a screen, mock up what the person sees: a command and its output, a message, or a request and its answer. Keep them rough. The full screens come later, in `/frontend-design`, for the picked form only.
+3. **Mock up two or three forms.** Show the one or two screens or steps that matter most, with natural example data. One of them is the smallest thing that would help. For a feature without a screen, mock up what the person sees: a command and its output, a message, or a request and its answer. Keep them rough. For a screen, draw them with `/design-mockup`, one picture per form. The full screens come later, in `/frontend-design`, for the picked form only.
 4. **Compare.** For each form: what the person gains, what it costs to build and to keep, what it makes harder, and what would prove that it works. Recommend one.
 5. **Cut.** List what the first version does, what comes later, and what will not be built. Move everything that the job does not need out of the first version.
 6. **Write the user stories.** For each kind of person the first version serves: as a …, I want to …, so that …, with checks in `Given / when / then` form that somebody can see to be true. Describe the outcome, not the code. Every part of the first version belongs to a story; cut what does not.
 7. **Get the pick.** Show the mock-ups with your recommendation and the open questions only the user can answer. Record the answer in the user's own words.
-8. **Put it in the issue.** When the project tracks work in issues, the issue holds the user stories and the picked mock-up as pictures, in the project's own issue template. It is ready to build only with both. Create or change the issue through `/github-ops`.
+8. **Put it in the issue.** When the project tracks work in issues, the issue holds the user stories and the picked mock-up, in the project's own issue template: pictures of each state, a short film when something moves or opens, and the design file, all from `/design-mockup`. They show the product as it will be after the work. It is ready to build only with both. Create or change the issue through `/github-ops`.
 
 ## Asks You?
 
@@ -46,7 +46,7 @@ One feature with one job. Split an idea that serves two jobs. For a small change
 
 ## Speed
 
-Rough beats finished: spend the effort on the differences between the forms. Stop when the pick is clear. Reuse the product's existing components for mock-ups when that is faster than drawing.
+Rough beats finished: spend the effort on the differences between the forms. Stop when the pick is clear. Start a mock-up from a copy of the real screen instead of an empty page.
 
 ## Edge
 
