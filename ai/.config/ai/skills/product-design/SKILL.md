@@ -28,7 +28,9 @@ Use at the start of a feature that changes what people can do, when its value, i
 3. **Mock up two or three forms.** Show the one or two screens or steps that matter most, with natural example data. One of them is the smallest thing that would help. For a feature without a screen, mock up what the person sees: a command and its output, a message, or a request and its answer. Keep them rough. The full screens come later, in `/frontend-design`, for the picked form only.
 4. **Compare.** For each form: what the person gains, what it costs to build and to keep, what it makes harder, and what would prove that it works. Recommend one.
 5. **Cut.** List what the first version does, what comes later, and what will not be built. Move everything that the job does not need out of the first version.
-6. **Get the pick.** Show the mock-ups with your recommendation and the open questions only the user can answer. Record the answer in the user's own words.
+6. **Write the user stories.** For each kind of person the first version serves: as a …, I want to …, so that …, with checks in `Given / when / then` form that somebody can see to be true. Describe the outcome, not the code. Every part of the first version belongs to a story; cut what does not.
+7. **Get the pick.** Show the mock-ups with your recommendation and the open questions only the user can answer. Record the answer in the user's own words.
+8. **Put it in the issue.** When the project tracks work in issues, the issue holds the user stories and the picked mock-up as pictures, in the project's own issue template. It is ready to build only with both. Create or change the issue through `/github-ops`.
 
 ## Asks You?
 
@@ -36,11 +38,11 @@ Yes, once: which form to build, together with the few questions that change the 
 
 ## Output
 
-A feature brief of one page at most: the job, who it is for, the picked form with its mock-up, what the first version does, what it leaves out, how we will know it works, and the user's decision. It is the input for `/frontend-design` and `/architect`.
+A feature brief of one page at most: the job, who it is for, the user stories with their checks, the picked form with its mock-up, what the first version does, what it leaves out, how we will know it works, and the user's decision. It is the input for `/frontend-design` and `/architect`.
 
 ## Best Size
 
-One feature with one job. Split an idea that serves two jobs. For a small change with one obvious form, three sentences in the task record replace this skill.
+One feature with one job. Split an idea that serves two jobs. For a small change with one obvious form, one user story with its checks and one picture in the issue or task record replace this skill.
 
 ## Speed
 

@@ -23,7 +23,13 @@ Confirm the repository, relevant branch or issue/PR, authentication, and whether
 
 ### Create an issue
 
-Gather the title, body, labels, and assignees, then use `gh issue create` or the equivalent tool. Report the issue number and URL.
+Gather the title, body, labels, and assignees. Use the repository's issue template and keep its headings (look in `.github/ISSUE_TEMPLATE/` and the contributing guide).
+
+An issue for a feature or a changed screen needs two things before it is ready to build: user stories from the product's point of view (as a …, I want to …, so that …, each with checks that somebody can see to be true), and a mock-up of the picked form with sample data, for phone and computer. Get them from `/product-design`; do not invent a story to fill the heading. Work without a screen shows a command and its output, or a request and its answer. A fault needs what happens, what should happen, and how to repeat it, plus a picture when the repair changes a screen.
+
+`gh` cannot upload pictures. Follow the repository's way of storing them, link each by its commit so it cannot change later, and open the finished issue to see that the pictures show. In a public repository, keep private data out of the text and the pictures.
+
+Use `gh issue create` or the equivalent tool, and report the issue number and URL. If a story or mock-up is still missing, say so in the issue and do not call it ready.
 
 ### Update a PR description
 
