@@ -73,11 +73,19 @@ test("a completed run reports usage, tools, the new commit, and the final answer
   const saved = JSON.parse(readFileSync(join(fixture.root, "logs/result.json"), "utf8"));
   assert.deepEqual([saved.status, saved.exitCode, saved.changed, saved.finalText], ["completed", 0, true, "Fixed it; tests pass."]);
   const args = readFileSync(join(fixture.root, "args.txt"), "utf8").split("\n");
-  for (const expected of ["-p", "json", "--model", "litellm/small", "--exclude-tools", "subagent", `@${fixture.brief}`]) {
+  for (const expected of ["-p", "json", "--model", "litellm/small", `@${fixture.brief}`]) {
     assert.ok(args.includes(expected), `missing pi argument ${expected}`);
   }
+  assert.ok(!args.includes("--exclude-tools"), "pi keeps its normal tools, subagents included");
   assert.equal(readFileSync(join(fixture.root, "depth.txt"), "utf8").trim(), "1");
   assert.ok(readFileSync(join(fixture.root, "logs/events.jsonl"), "utf8").includes("message_end"));
+});
+
+test("tokens used by pi's subagents are in the report", () => {
+  const meta = JSON.stringify({ agent: "explorer", model: "litellm/cheap", usage: { input: 10, cacheWrite: 1, cacheRead: 20, output: 3, turns: 2 } });
+  const fixture = setup({ leftover: `d="$(dirname "$0")/logs/sessions/subagent-artifacts"; mkdir -p "$d"; echo '${meta}' > "$d/a_meta.json"; echo '${meta}' > "$d/b_meta.json"; echo broken > "$d/c_meta.json"` });
+  const result = run(fixture, ["--log-dir", join(fixture.root, "logs")]);
+  assert.match(result.stdout, /subagents: explorer on litellm\/cheap 4 calls, 22 new input, 40 cached input, 6 output/);
 });
 
 test("read-only runs limit pi to read tools", () => {
@@ -121,7 +129,7 @@ test("a blocked run continues the same session and can still complete", () => {
   assert.equal(result.status, 0, result.stdout);
   assert.equal(calls, 2);
   assert.equal(args[args.indexOf("--session") + 1], join(logs, "sessions/s1.jsonl"));
-  assert.ok(args.includes("litellm/small") && args.includes("subagent"), "the continue keeps the first run's settings");
+  assert.ok(args.includes("litellm/small") && args.includes("--append-system-prompt"), "the continue keeps the first run's settings");
   assert.ok(!args.some((arg) => arg.startsWith("@")), "the brief is not sent again");
   assert.match(result.stdout, /blocks: the model service stopped 1 request\(s\); pi continued the session 1 time/);
   assert.doesNotMatch(result.stdout, /^error:/m);

@@ -19,11 +19,10 @@ const CONTINUE_WAIT_MS = Number(process.env.PI_DELEGATE_CONTINUE_WAIT_MS ?? 20_0
 const PREAMBLE = [
   "You are a delegated worker started non-interactively by another agent. Nobody can answer questions:",
   "make reasonable assumptions within the brief and state them in your report.",
-  "Do the task directly: do not load workflow, stage, or delegation skills (such as autopilot or stage-*),",
-  "and do not launch subagents or start another pi process. The caller owns planning, review, and integration.",
+  "Work as you normally would, including your own skills and subagents. Wait for every subagent to finish and check its work",
+  "before your final report, because this process ends with it. The caller does the final review and integration.",
   "Stay inside the brief's scope and this working directory. Do not push, publish, open pull requests, or deploy;",
   "commit locally only if the brief asks.",
-  "Write code out in full in each codemode call: do not save code as text and run it with eval. Saving plain values is fine.",
   "Finish with a short report: files changed, how you verified the change (commands and their results),",
   "assumptions, and anything left undone.",
 ].join(" ");
@@ -166,11 +165,28 @@ export function createTally() {
   return tally;
 }
 
-export function formatReport({ status, exitCode, seconds, tally, error, gitBefore, gitAfter, logDir }) {
+// pi's event stream leaves out what its subagents used; each one saves its own totals next to the session.
+export function subagentUsage(sessions) {
+  const dir = join(sessions, "subagent-artifacts");
+  const usage = {};
+  for (const name of existsSync(dir) ? readdirSync(dir).filter((file) => file.endsWith("_meta.json")) : []) {
+    let meta;
+    try { meta = JSON.parse(readFileSync(join(dir, name), "utf8")); } catch { continue; }
+    const total = usage[`${meta.agent ?? "?"} on ${meta.model ?? "?"}`] ??= { calls: 0, input: 0, cacheRead: 0, output: 0 };
+    total.calls += meta.usage?.turns ?? 0;
+    total.input += (meta.usage?.input ?? 0) + (meta.usage?.cacheWrite ?? 0);
+    total.cacheRead += meta.usage?.cacheRead ?? 0;
+    total.output += meta.usage?.output ?? 0;
+  }
+  return usage;
+}
+
+export function formatReport({ status, exitCode, seconds, tally, error, gitBefore, gitAfter, logDir, subagents = {} }) {
   const lines = [`pi-delegate: ${status} (pi exit ${exitCode ?? "none"}) after ${seconds}s`];
-  const models = Object.entries(tally.usage).map(([model, u]) =>
+  const describe = (usage) => Object.entries(usage).map(([model, u]) =>
     `${model} ${u.calls} calls, ${u.input} new input, ${u.cacheRead} cached input, ${u.output} output`);
-  lines.push(`models: ${models.join("; ") || "no assistant messages"}`);
+  lines.push(`models: ${describe(tally.usage).join("; ") || "no assistant messages"}`);
+  if (Object.keys(subagents).length) lines.push(`subagents: ${describe(subagents).join("; ")}`);
   lines.push(`tools: ${Object.entries(tally.tools).map(([name, count]) => `${name} ${count}`).join(", ") || "none"}`);
   if (error) lines.push(`error: ${error}`);
   if (tally.blocks.length) {
@@ -223,7 +239,6 @@ async function main() {
   const flags = ["-p", "--mode", "json", "--session-dir", join(logDir, "sessions"), "--append-system-prompt", PREAMBLE,
     ...(options.model ? ["--model", options.model] : []), ...(options.thinking ? ["--thinking", options.thinking] : []),
     ...(options.readOnly ? ["--tools", "read,grep,find,ls"] : []),
-    ...(options.allowDelegation ? [] : ["--exclude-tools", "subagent"]),
     ...options.extra];
   const firstArgs = [...flags, `@${options.brief}`, ...(note ? [`@${note}`] : []),
     note ? "Pick up the task in the attached brief; the second file says what is already done." : "Carry out the task in the attached brief."];
@@ -302,12 +317,13 @@ async function main() {
   const gitAfter = gitBefore && { cwd: options.cwd, head: git(options.cwd, "rev-parse", "HEAD"), status: git(options.cwd, "status", "--porcelain") };
   const changed = gitBefore && (gitAfter.head !== gitBefore.head || gitAfter.status !== gitBefore.status);
   const seconds = Math.round((Date.now() - started) / 1000);
-  console.log(formatReport({ status, exitCode, seconds, tally, error, gitBefore, gitAfter, logDir }));
+  const subagents = subagentUsage(join(logDir, "sessions"));
+  console.log(formatReport({ status, exitCode, seconds, tally, error, gitBefore, gitAfter, logDir, subagents }));
   return finish({ status, reason: status === "failed" ? failureReason(tally, exitCode, error) : undefined, logDir, error: error || undefined,
     responseId: tally.responseId, piExitCode: exitCode, seconds, changed, attempt: (previous?.attempt ?? 0) + 1,
     cwd: options.cwd, brief: options.brief, model: options.model, thinking: options.thinking, readOnly: options.readOnly,
     firstHead: previous?.firstHead ?? gitBefore?.head, headBefore: gitBefore?.head, headAfter: gitAfter?.head,
-    blocks: tally.blocks, continues: tally.continues, usage: tally.usage, finalText: tally.finalText });
+    blocks: tally.blocks, continues: tally.continues, usage: tally.usage, subagents, finalText: tally.finalText });
 }
 
 if (import.meta.url === `file://${process.argv[1]}` || process.argv[1]?.endsWith("run-pi.mjs")) {
