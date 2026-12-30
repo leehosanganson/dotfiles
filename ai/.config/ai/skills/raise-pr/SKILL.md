@@ -18,7 +18,12 @@ Use this skill only for the final PR-creation step after implementation is compl
 3. Check the applicable checks and tests. If the work is not complete, checks fail, the target/base branch is unclear, or unrelated changes would be included, report the blocker and ask how to proceed rather than opening the PR. Exception: when publication is authorized and only the heavy suites that the project's CI runs are still open, open the PR as a draft after the focused local checks pass, state in the body what is still pending, and mark it ready only when those checks pass (see **Where checks run** in `/stage-test`).
 4. Use the task's feature branch, normally in its isolated worktree. Do not switch branches, alter unrelated Git state, or create a branch outside the installed worktree policy. For an autopilot implementation task, use the repository's configured remote and default base unless repository guidance or observed state is ambiguous; push only the verified task branch. Ask before adding/changing remotes, choosing a non-default target, or resolving a rejected push.
 5. Confirm `gh` (or the repository's git provider tooling) is available and use the repository's default base unless its guidance or the user specifies otherwise. Create the PR with a concise, accurate title and a body summarizing the change and the checks actually run. Do not claim checks passed unless they were run.
-6. Verify the created PR and return its URL. If the provider tooling is unavailable, provide concise manual steps and a proposed title/body instead of claiming the PR was created.
+6. Show that each requirement is met. When the work comes from an issue or a written requirement, list every requirement in the PR body with how it was tried and what was seen:
+   - Something visible: a screenshot of the finished result, at each screen size where it differs.
+   - Something that happens in steps or moves: a short video of the whole step, about 5 to 20 seconds, that ends with the result.
+   - Nothing visible, such as an API or a command: the command and its output.
+     Take them from the running product at the final commit, never from a mock-up, and use only test data without secrets or personal data. Put each beside its requirement with a one-line caption. Do not commit them to the branch unless the repository says so. If they cannot be uploaded, tell the user where the files are and say in the PR what is missing. State openly which requirement is not done or not tried.
+7. Verify the created PR and return its URL. If the provider tooling is unavailable, provide concise manual steps and a proposed title/body instead of claiming the PR was created.
 
 ## Safety
 
