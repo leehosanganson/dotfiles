@@ -16,7 +16,7 @@ The main agent owns the stage and its coordination. Load and follow the matching
 
 ## Steps
 
-1. Invoke `/principle-read-before-writing` on the immediate callers and conventions. Then follow the matching task playbook and accepted design.
+1. For a change that people see, confirm that its design is written down in an issue or plan: user stories with checks, how it feels to use, and a mock-up, or for a small change one picture and one check. If it is missing, go back to Plan or Design; do not start the interface code. Then invoke `/principle-read-before-writing` on the immediate callers and conventions. Follow the matching task playbook and accepted design.
 2. Invoke `/tdd` for every defect or behavior change with a clear automated test path: write the failing test first, then fix or implement. Skip `/tdd` only when the path needs an integration environment that is unavailable, and state that in the report.
 3. Invoke `/language-best-practices` on every changed source file before handoff. Do not claim a language check ran if it did not.
 4. Invoke `/principle-surgical-changes` to keep edits scoped. Preserve useful comments and documentation. Invoke `/no-comments` and `/deslop` on the diff before handoff to remove comments and generated-looking noise the diff shows to be unnecessary; skip both when the diff adds neither. Do not perform unrelated cleanup.

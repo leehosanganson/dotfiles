@@ -22,7 +22,7 @@ Use this skill only for the final PR-creation step after implementation is compl
    - Something visible: a screenshot of the finished result, at each screen size where it differs.
    - Something that happens in steps or moves: a short video of the whole step, about 5 to 20 seconds, that ends with the result.
    - Nothing visible, such as an API or a command: the command and its output.
-     Take them from the running product at the final commit, never from a mock-up, and use only test data without secrets or personal data. Put each beside its requirement with a one-line caption. Do not commit them to the branch unless the repository says so. If they cannot be uploaded, tell the user where the files are and say in the PR what is missing. State openly which requirement is not done or not tried.
+     Take them from the running product at the final commit, never from a mock-up, and use only test data without secrets or personal data. Put each beside its requirement with a one-line caption, and copy the requirement in the words of the issue, so that a reviewer can compare. Name the automated test that keeps each requirement true, or say why none can. Do not commit them to the branch unless the repository says so. If they cannot be uploaded, tell the user where the files are and say in the PR what is missing. State openly which requirement is not done or not tried.
 7. Verify the created PR and return its URL. If the provider tooling is unavailable, provide concise manual steps and a proposed title/body instead of claiming the PR was created.
 
 ## Safety
