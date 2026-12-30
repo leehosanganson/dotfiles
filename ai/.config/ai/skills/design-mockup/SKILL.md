@@ -18,7 +18,10 @@ Use when the form of a feature is picked, or two or three forms must be compared
 - Sample data only. A design file, its hidden layers, and its pictures are often public: no real names, addresses, keys, or customer text.
 - Show the picked behavior truthfully. A film shows only steps that the user stories promise, and the text beside it says that it is a drawing.
 - Draw on the project's real screen when there is one, so that size, type, color, and spacing are right. Never copy another product's name, artwork, or exact screens.
-- The design file is the source. Export pictures and film from it again after a change; do not retouch a picture.
+- The product's code is the source for everything that exists; the design file is the source only for what is new. Start from the running screen or from the project's base file made from it, never from the drawing of another feature: old drawings carry old mistakes.
+- Keep everything the real screen shows. When something should go, list it as a change of the product. A drawing that quietly leaves things out looks calmer than the product can be.
+- Repeated parts come from the project's component library, with the name they have in the code. Colors and text sizes are the product's named values (tokens). Anything else is a new part and is listed as one.
+- Export pictures and film from the design file again after a change; do not retouch a picture.
 - Work in a scratch folder. Do not add the design tool to the project's dependencies.
 - Look at every exported picture and at pictures from the start, middle, and end of each film before you show them.
 
@@ -29,10 +32,11 @@ Use when the form of a feature is picked, or two or three forms must be compared
 3. **Get the starting screen.**
    - A web app that runs: take a copy with [`scripts/snapshot.mjs`](scripts/snapshot.mjs), with sample data and at the size you picked.
    - No screen yet, or not a web app: write a small HTML sketch with natural example data and the product's colors and fonts. A command line or message is a sketch as well: show the command and its output.
-4. **Draw.** Import the page as a design file. Change it into the first state, copy that frame for each next state, and change only what differs. Copying matters: the film finds a moving layer by its place in the layer tree. Give frames numbered names, such as `1 Both open`.
-5. **Export the pictures.** One picture per state at double size. Compare the first one with the real screen, and correct what the import changed.
+4. **Draw.** Import the page as a design file. Before you change anything, put its picture beside the real screen: they must look the same. Change it into the first state, copy that frame for each next state, and change only what differs. Copying matters: the film finds a moving layer by its place in the layer tree. Give frames numbered names, such as `1 Both open`.
+5. **Check and export.** Run [`scripts/check.mjs`](scripts/check.mjs) against the product's style file. It names a drawing without shared parts, and each color and text size that the product does not have. Correct each one or list it as new. Then export one picture per state at double size.
 6. **Make the film** when something moves, opens, or changes after a press. Describe the steps in a small file and run [`scripts/film.mjs`](scripts/film.mjs). Keep it under ten seconds. It writes an animated picture, which plays inside an issue, and an MP4 file.
-7. **Store and link.** Put the design file, pictures, and film where the project keeps mock-ups, and link them by a fixed version. If the project has no such place, propose a separate branch that is never merged. Add them to the issue through `/github-ops`, open the issue, and see that each picture shows and the film plays.
+7. **Write the change list.** Three short lists beside the pictures: **New** parts and values, **Changed** parts, and **Removed** from the screen. Write "none" where it is so. Add the sample data, the window size, and the theme of each picture, so that the builder can show the same screen.
+8. **Store and link.** Put the design file, pictures, and film where the project keeps mock-ups, and link them by a fixed version. If the project has no such place, propose a separate branch that is never merged. Add them to the issue through `/github-ops`, open the issue, and see that each picture shows and the film plays.
 
 ## Asks You?
 
@@ -40,7 +44,7 @@ No, when the form is picked: draw it and show it. Ask before installing somethin
 
 ## Output
 
-The design file, one picture for each state and size, and a short film when something moves, stored and linked by a fixed version. Say which parts are a copy of the real screen and which are new.
+The design file, one picture for each state and size, and a short film when something moves, stored and linked by a fixed version, with the change list.
 
 ## Best Size
 
@@ -48,7 +52,7 @@ One feature: two to four states and one film. Split a flow with several goals in
 
 ## Speed
 
-Rough is fine while forms are compared: one picture each, no film. Give only the picked form its states and film. Reuse the design file of the last feature on the same screen.
+Rough is fine while forms are compared: one picture each, no film. Give only the picked form its states and film. Reuse the project's base file and library, not the design file of the last feature.
 
 ## Edge
 

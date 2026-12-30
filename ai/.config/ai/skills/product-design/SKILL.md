@@ -46,7 +46,7 @@ One feature with one job. Split an idea that serves two jobs. For a small change
 
 ## Speed
 
-Rough beats finished: spend the effort on the differences between the forms. Stop when the pick is clear. Start a mock-up from a copy of the real screen instead of an empty page.
+Rough beats finished: spend the effort on the differences between the forms. Stop when the pick is clear. Start a mock-up from a copy of the real screen, not from an empty page or an older mock-up.
 
 ## Edge
 

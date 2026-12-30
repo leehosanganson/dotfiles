@@ -13,6 +13,7 @@ Review every changed file in scope and record actionable findings in the active 
 
 - Summarize the change and its behavioral impact.
 - Check correctness, necessity, readability, scope, and repository conventions. Read the relevant README, contribution guidance, and other project documentation.
+- When the issue has a mock-up, look at drawing and result side by side. Report a difference that nobody explained, a color or size typed directly where the project has a token, and a copy of a shared component.
 - When the change comes from an issue or a written requirement, compare each requirement with its proof and its test. Report a requirement that is missing, a proof that does not show it, and a test that was weakened or removed without a changed requirement. For a visible change, look at the pictures and films, and compare them with the mock-up.
 - Focus on changed files and the user's review priorities. Report findings with enough context to fix them; do not silently broaden the requested scope.
 - Include each finding's actionable location, severity, and enough context to fix it in its task. Do not clear or modify unrelated tasks.

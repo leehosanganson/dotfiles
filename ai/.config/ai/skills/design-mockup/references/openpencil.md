@@ -53,6 +53,15 @@ page.children.map((n) => n.name + " " + n.id).join("\n");
 - Set `layoutPositioning = 'ABSOLUTE'` before you move a layer inside an automatic layout.
 - Text does not always wrap again after `resize`; set its width and height for the number of lines you want.
 
+## Check the drawing, and read its values
+
+```sh
+node <this skill>/scripts/check.mjs feature.fig --tokens src/styles/base.css --new "#c6d7f8,24px"
+node <this skill>/scripts/check.mjs feature.fig --tokens src/styles/base.css --values "1 Two plants"
+```
+
+The first command fails when the drawing has no shared parts, or a color or text size that the style file does not name. `--new` allows the values that the issue lists as new. The second command gives a builder each layer of one frame with its place, size, and the names of its values. It reads custom properties with a hex color, also inside `light-dark()`, and text sizes in `rem` or `px`; it does not compute `color-mix()` and does not look inside shared parts.
+
 ## Pictures
 
 ```sh
