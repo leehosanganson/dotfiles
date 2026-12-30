@@ -1,0 +1,4 @@
+# Codex settings, next to those of pi and Claude Code. The Factory Workers read this file through nix-config.
+model_context_window = 200000
+# Every step sends the whole context again, so shorten it early. Without this line Codex waits until about 185,000.
+model_auto_compact_token_limit = 100000
