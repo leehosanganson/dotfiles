@@ -29,6 +29,7 @@ When pressured:
 - **Correctness**: Logically correct; free of obvious bugs.
 - **Style**: Matches codebase conventions (naming, formatting, patterns).
 - **Constraints**: All pass constraints respected.
+- **Requirements** (when the work comes from an issue or a written requirement): Each requirement in scope has proof from the running product and names an automated test that stays, or the reason why no test can check it. For a visible change, the design was written down before the code, and the result matches it or the difference is explained. No test of an earlier requirement was weakened or removed unless that requirement changed. A missing proof is `incomplete`.
 - **Safety**: No security vulnerabilities, secrets in code, or destructive side effects.
 
 ## Definition of Done (MANDATORY)
