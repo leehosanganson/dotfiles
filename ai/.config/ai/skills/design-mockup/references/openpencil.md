@@ -58,9 +58,10 @@ page.children.map((n) => n.name + " " + n.id).join("\n");
 ```sh
 node <this skill>/scripts/check.mjs feature.fig --tokens src/styles/base.css --new "#c6d7f8,24px"
 node <this skill>/scripts/check.mjs feature.fig --tokens src/styles/base.css --values "1 Two plants"
+node <this skill>/scripts/check.mjs feature.fig --tokens src/styles/base.css --sizes "1 Two plants" --parts "Card,Title,Water now"
 ```
 
-The first command fails when the drawing has no shared parts, or a color or text size that the style file does not name. `--new` allows the values that the issue lists as new. The second command gives a builder each layer of one frame with its place, size, and the names of its values. It reads custom properties with a hex color, also inside `light-dark()`, and text sizes in `rem` or `px`; it does not compute `color-mix()` and does not look inside shared parts.
+The first command fails when the drawing has no shared parts, or a color or text size that the style file does not name. `--new` allows the values that the issue lists as new. The third command prints a table of sizes for the issue: name the layers, or write their text, from top to bottom or left to right; it takes the first layer that fits. Inner space shows only for a layer with automatic layout; otherwise read it from the space to the next row. The second command gives a builder each layer of one frame with its place, size, and the names of its values. It reads custom properties with a hex color, also inside `light-dark()`, and text sizes in `rem` or `px`; it does not compute `color-mix()` and does not look inside shared parts.
 
 ## Pictures
 

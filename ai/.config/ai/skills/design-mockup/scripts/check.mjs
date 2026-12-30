@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Checks a design file against the product, and gives a builder its exact values.
-//   check.mjs feature.fig --tokens app.css [--new "#aabbcc,20px"] [--values frame-name]
+//   check.mjs feature.fig --tokens app.css [--new "#aabbcc,20px"] [--values frame-name] [--sizes frame-name --parts "Card,Title"]
 // Exit code 1: the drawing uses no shared parts, or a color or text size that the product does not name.
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
@@ -8,10 +8,10 @@ import { parseArgs } from 'node:util';
 
 const { values: options, positionals: [file] } = parseArgs({
   allowPositionals: true,
-  options: { tokens: { type: 'string', multiple: true }, new: { type: 'string', default: '' }, values: { type: 'string' } },
+  options: { tokens: { type: 'string', multiple: true }, new: { type: 'string', default: '' }, values: { type: 'string' }, sizes: { type: 'string' }, parts: { type: 'string' } },
 });
-if (!file || !options.tokens) {
-  console.error('Use: check.mjs <file.fig> --tokens <file.css> [--new "#aabbcc,20px"] [--values <frame name>]');
+if (!file || !options.tokens || !options.sizes !== !options.parts) {
+  console.error('Use: check.mjs <file.fig> --tokens <file.css> [--new "#aabbcc,20px"] [--values <frame name>] [--sizes <frame name> --parts "<layer name or text>,..."]');
   process.exit(2);
 }
 
@@ -36,7 +36,8 @@ const walk = (node, frame, x, y, depth) => {
   if (node.visible === false || node.opacity === 0) return;
   const here = { frame, depth, type: node.type, name: node.name, x: Math.round(x), y: Math.round(y), w: Math.round(node.width), h: Math.round(node.height),
     fill: paint(node.fills), line: paint(node.strokes), radius: node.cornerRadius || undefined,
-    layout: node.layoutMode && node.layoutMode !== 'NONE' ? node.layoutMode.toLowerCase() + ' gap ' + node.itemSpacing : undefined };
+    layout: node.layoutMode && node.layoutMode !== 'NONE' ? node.layoutMode.toLowerCase() + ' gap ' + node.itemSpacing : undefined,
+    inside: node.layoutMode && node.layoutMode !== 'NONE' ? [node.paddingTop, node.paddingRight, node.paddingBottom, node.paddingLeft].join(' ') + ', gap ' + node.itemSpacing : undefined };
   if (node.type === 'TEXT') Object.assign(here, { text: node.characters.slice(0, 60), size: node.fontSize + 'px', weight: node.fontName?.style });
   out.push(here);
   if (node.type !== 'INSTANCE') for (const child of node.children ?? []) walk(child, frame, x + child.x, y + child.y, depth + 1);
@@ -47,11 +48,30 @@ let layers = JSON.parse(execFileSync('openpencil', ['eval', file, '--json', '--s
 if (typeof layers === 'string') layers = JSON.parse(layers);
 
 const label = value => value && (names.has(value) ? `${names.get(value).join(' or ')} (${value})` : `${value} NOT NAMED`);
-if (options.values) {
-  const wanted = layers.filter(layer => layer.frame === options.values);
+if (options.values || options.sizes) {
+  const wanted = layers.filter(layer => layer.frame === (options.values ?? options.sizes));
   if (!wanted.length) {
-    console.error(`No frame "${options.values}". Frames: ${[...new Set(layers.map(layer => layer.frame))].join(', ')}`);
+    console.error(`No frame "${options.values ?? options.sizes}". Frames: ${[...new Set(layers.map(layer => layer.frame))].join(', ')}`);
     process.exit(2);
+  }
+  if (options.sizes) {
+    const rows = options.parts.split(',').map(name => name.trim()).map(name => {
+      const layer = wanted.find(layer => layer.name === name || layer.text === name);
+      if (!layer) {
+        console.error(`No part "${name}" in "${options.sizes}"`);
+        process.exit(2);
+      }
+      return layer;
+    });
+    console.log('| Part | Width x height | Inside | Corner | Text | Space to the next row |\n| --- | --- | --- | --- | --- | --- |');
+    rows.forEach((layer, i) => {
+      const next = rows[i + 1];
+      const space = next && Math.max(next.x - layer.x - layer.w, next.y - layer.y - layer.h);
+      // The width of a text box in a drawing is not a size: the words decide it.
+      const cells = [layer.text ?? layer.name, layer.size ? `by its words x ${layer.h}` : `${layer.w} x ${layer.h}`, layer.inside, layer.radius, layer.size && label(layer.size), space >= 0 ? space : undefined];
+      console.log(`| ${cells.map(cell => cell ?? '-').join(' | ')} |`);
+    });
+    process.exit(0);
   }
   for (const layer of wanted) {
     console.log(['  '.repeat(layer.depth) + (layer.text ? JSON.stringify(layer.text) : `${layer.type === 'INSTANCE' ? 'PART ' : ''}${layer.name}`),
