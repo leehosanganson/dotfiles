@@ -9,8 +9,17 @@ description: >-
   use fix-issues to resolve recorded findings.
 ---
 
+## When
+
+Use for review of a specific change set.
+
+## Strict
+
 Review every changed file in scope and record actionable findings in the active task-tracking feature when available.
 
+## Steps
+
+- For unresolved high-risk changes, the main agent applies `/delegate-to-antigravity` under its permission and task limits. This does not replace required reviews.
 - Summarize the change and its behavioral impact.
 - Check correctness, necessity, readability, scope, and repository conventions. Read the relevant README, contribution guidance, and other project documentation.
 - When the issue has a mock-up, look at drawing and result side by side. Report a difference that nobody explained, a size in the issue's table that no test measures, a color or size typed directly where the project has a token, and a copy of a shared component.
@@ -19,7 +28,7 @@ Review every changed file in scope and record actionable findings in the active 
 - Include each finding's actionable location, severity, and enough context to fix it in its task. Do not clear or modify unrelated tasks.
 - If no task feature is available, use the repository's established issue tracker or documented review convention. Do not invent an arbitrary file or artifact; report findings in the response if there is no suitable tracker.
 
-## Skeptical review
+### Skeptical review
 
 Use when the user asks for a harsh, skeptical, or critical review, or a consequential change needs an independent structural critique.
 
@@ -28,4 +37,22 @@ Use when the user asks for a harsh, skeptical, or critical review, or a conseque
 3. Verify each finding against context, distinguish defects from taste, and name a minimal remedy.
 4. Rank findings by severity and impact, with location, evidence, and fix direction. State clearly when no actionable issue is found.
 
-Be demanding, not verbose. Do not invent concerns to sound harsh, and do not implement fixes.
+## Asks You?
+
+Ask only if missing requirements prevent a fair review.
+
+## Output
+
+Report verified findings and any gaps in coverage. Do not implement fixes.
+
+## Best Size
+
+One scoped change set.
+
+## Speed
+
+Be demanding, not verbose. Avoid duplicate reviews.
+
+## Edge
+
+Do not invent concerns to sound harsh.
