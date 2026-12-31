@@ -78,6 +78,14 @@ test("the original code fails, the reference passes, and a fix without a catchin
   assert.deepEqual(checkCase(half), []);
 });
 
+test("passing hidden tests cannot hide a regression in existing project tests", () => {
+  const after = { ...half.files, "half.mjs": "export const half = () => 1.5;\n" };
+  const graded = gradeOutcome({ ...half, requireNewTest: false }, { after });
+  assert.equal(graded.hidden?.ok, true);
+  assert.equal(graded.ownTests?.ok, false);
+  assert.equal(graded.pass, false);
+});
+
 test("read cases pass only with every answer pattern and no file changes", () => {
   const lookup: Case = { id: "q", tier: 0, project: "app", title: "q", mode: "read", prompt: "Where is the limit set?",
     files: { "a.mjs": "export const limit = 3;\n" }, answer: ["a\\.mjs", "\\b3\\b"], referenceAnswer: "It is 3, in a.mjs." };

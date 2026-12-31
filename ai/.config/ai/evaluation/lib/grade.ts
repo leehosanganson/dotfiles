@@ -94,7 +94,7 @@ export function gradeOutcome(testCase: Case, { after, text = "" }: { after: File
   const groups = Array.isArray(testCase.requireNewTest) ? testCase.requireNewTest.map((path) => [path]) : [sources];
   const newTestCatches = newTests.length > 0 && runTests(after, newTests).ok &&
     groups.every((paths) => !runTests(undo(paths), newTests).ok);
-  const pass = hidden.ok && strays.length === 0 && missing.length === 0 && (!testCase.requireNewTest || newTestCatches);
+  const pass = hidden.ok && ownTests.ok && strays.length === 0 && missing.length === 0 && (!testCase.requireNewTest || newTestCatches);
   return { pass, changed, outOfScope: strays, answerMissing: missing, hidden, ownTests, newTests, newTestCatches };
 }
 

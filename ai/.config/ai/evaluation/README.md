@@ -9,7 +9,7 @@ This folder holds only the runtime-neutral core. Each runtime brings its own ada
 - `cli.ts` is the entry point. Run it with Node 24 or later, which runs TypeScript directly by removing the types; there is no build step.
 - `cases/` holds one module per task. Local files are the source of truth; `sync` copies them, minus the reference solutions, into the Langfuse dataset `dev-system`.
 - `lib/types.ts` defines the shared shapes: `Case`, `Adapter`, `RunResult`, and the stored records.
-- `lib/grade.ts` grades a finished checkout: hidden tests, allowed paths, a new test that fails on the original code, and answer patterns for read-only tasks. Delegation is graded separately and never changes `pass`.
+- `lib/grade.ts` grades a finished checkout: hidden tests and the workspace's own tests must pass for edits. It also checks allowed paths, a new test that fails on the original code, and answer patterns for read-only tasks. Delegation is graded separately and never changes `pass`.
 - `lib/adapters.ts` finds and loads runtime adapters, and holds the built-in `fake` runtime, which applies the reference solution at no cost to test the plumbing.
 - `lib/cases.ts` loads the cases and computes each case version; `lib/check.ts` checks them offline.
 - `lib/experiment.ts` runs one Langfuse experiment per trial and attaches item and run scores; `lib/scores.ts` computes the run summaries.
