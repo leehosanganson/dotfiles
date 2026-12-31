@@ -1,8 +1,24 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { setImmediate } from "node:timers/promises";
 import test from "node:test";
 import { createSessionConfig } from "../src/config.ts";
 import { installCorrections } from "../src/corrections.ts";
+
+test("the Powerline footer displays the status key emitted for corrections", async () => {
+  const settings = new URL("../../.pi/agent/settings.json", import.meta.url);
+  const { powerline } = JSON.parse(readFileSync(settings, "utf8"));
+  const { ctx, turn } = fixture();
+  const visible = new Set(
+    powerline.customItems.map((item: { statusKey: string }) => item.statusKey),
+  );
+  const rendered: string[] = [];
+  ctx.ui.setStatus = (key, text) => {
+    if (text && visible.has(key)) rendered.push(text);
+  };
+  await turn("Try again", "I should have checked the footer first.");
+  assert.match(rendered.join("\n"), /ready for review/);
+});
 
 function fixture(realJudge = false) {
   const events: Record<string, (e: unknown, ctx: unknown) => void> = {};
@@ -13,9 +29,14 @@ function fixture(realJudge = false) {
   const judged: string[] = [];
   const runs: string[] = [];
   const notices: string[] = [];
+  const statuses: (string | undefined)[] = [];
   const ctx = {
     mode: "tui",
     ui: {
+      setStatus(key: string, text?: string) {
+        assert.equal(key, "corrections");
+        statuses.push(text);
+      },
       notify(text: string) {
         notices.push(text);
       },
@@ -62,7 +83,7 @@ function fixture(realJudge = false) {
     events.agent_settled({ aborted }, ctx);
     await setImmediate();
   }
-  return { session, judged, runs, ctx, turn, cancel, notices };
+  return { session, judged, runs, ctx, turn, cancel, notices, statuses };
 }
 
 test("only a completed proposal notifies the user with a summary and review command", async () => {
@@ -112,7 +133,8 @@ test("self-corrections and blocked stages, not cancelled, disabled or headless r
 });
 
 test("uses configured Jev and only launches Pi for high confidence", async (t) => {
-  const { session, turn, runs } = fixture(true);
+  const { session, turn, runs, statuses } = fixture(true);
+  t.mock.timers.enable({ apis: ["setTimeout"] });
   session.current.apiKey = "fixture";
   session.current.model = "openrouter/jev-1.14";
   const calls: string[] = [];
@@ -124,23 +146,30 @@ test("uses configured Jev and only launches Pi for high confidence", async (t) =
     calls.push(JSON.parse(String(options?.body)).model);
     return Response.json({
       answers: {
-        correction: { type: "noul", noul: calls.length === 1 ? 0.2 : 0.95 },
+        correction: { type: "noul", noul: calls.length === 1 ? 0.62 : 0.7 },
       },
     });
   };
   await turn("No, use A");
+  assert.match(statuses.at(-1)!, /Skipped.*Jev 62%/);
+  t.mock.timers.tick(5000);
+  assert.equal(statuses.at(-1), undefined);
   await turn("No, use B");
+  assert.match(statuses.at(-3)!, /Evaluating/);
+  assert.match(statuses.at(-2)!, /Learning/);
+  assert.match(statuses.at(-1)!, /1 improvement ready for review/);
   assert.deepEqual(calls, [session.current.model, session.current.model]);
   assert.equal(runs.length, 1);
   assert.match(runs[0], /use B/);
 });
 
 test("cancelling during classification prevents a launch", async () => {
-  const { turn, runs, cancel } = fixture();
+  const { turn, runs, cancel, statuses } = fixture();
   const pending = turn("No, use make");
   cancel?.();
   await pending;
   assert.equal(runs.length, 0);
+  assert.equal(statuses.at(-1), undefined);
 });
 
 test("disabled exchanges stay out of later reviews", async () => {

@@ -38,6 +38,11 @@
         "statusKey": "todo",
         "position": "secondary",
         "prefix": "TODO"
+      },
+      {
+        "id": "corrections",
+        "statusKey": "corrections",
+        "position": "secondary"
       }
     ]
   },

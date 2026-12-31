@@ -54,7 +54,9 @@ async function confirmCorrection(
     { signal: AbortSignal.any([signal, AbortSignal.timeout(3000)]) },
   );
   const answer = result.answers.correction;
-  return answer?.type === "noul" && answer.noul >= 0.85 && answer.noul <= 1;
+  if (answer?.type !== "noul" || !(answer.noul >= 0 && answer.noul <= 1))
+    throw new Error("Invalid Jev correction score");
+  return answer.noul;
 }
 
 export function installCorrections(
@@ -77,6 +79,21 @@ export function installCorrections(
   let turn:
     { user: string; self: string; stage: string; reply: string } | undefined;
   let pending: AbortController | undefined;
+  let statusTimer: ReturnType<typeof setTimeout> | undefined;
+  let statusUI: ExtensionContext["ui"] | undefined;
+
+  function clearStatus() {
+    clearTimeout(statusTimer);
+    statusUI?.setStatus("corrections", undefined);
+    statusUI = undefined;
+  }
+
+  function status(ctx: ExtensionContext, text: string, duration?: number) {
+    clearTimeout(statusTimer);
+    statusUI = ctx.ui;
+    statusUI.setStatus("corrections", "🧠 " + text);
+    if (duration) statusTimer = setTimeout(clearStatus, duration).unref();
+  }
 
   pi.on("input", (event, ctx) => {
     if (ctx.mode !== "tui" || event.source !== "interactive") return;
@@ -108,6 +125,7 @@ export function installCorrections(
   });
   function cancel() {
     pending?.abort();
+    clearStatus();
     turn = undefined;
     previous = "";
   }
@@ -141,15 +159,30 @@ export function installCorrections(
     const controller = new AbortController();
     pending = controller;
     void (async () => {
-      if (
-        !stage &&
-        !(await confirm(evidence, getSession(), ctx, controller.signal))
-      )
-        return;
-      if (controller.signal.aborted || !automaticAdviceEnabled(getSession()))
-        return;
+      if (!stage) {
+        status(ctx, "Evaluating correction...");
+        const decision = await confirm(
+          evidence,
+          getSession(),
+          ctx,
+          controller.signal,
+        );
+        if (controller.signal.aborted) return;
+        if (typeof decision === "number" ? decision < 0.7 : !decision) {
+          const reason =
+            typeof decision === "number"
+              ? "Jev " + Math.round(decision * 100) + "%"
+              : "no clear correction";
+          status(ctx, "Skipped: " + reason, 5000);
+          return;
+        }
+      }
+      if (!automaticAdviceEnabled(getSession())) return cancel();
+      status(ctx, "Learning in background...");
       const result = await propose(root, evidence, controller.signal);
-      if (!result || controller.signal.aborted) return;
+      if (controller.signal.aborted) return;
+      if (!result) return status(ctx, "No new change proposed", 5000);
+      status(ctx, "1 improvement ready for review", 15000);
       const { tree, path, summary } = result;
       const review = "git -C '" + tree.replaceAll("'", "'\\''") + "' diff";
       ctx.ui.notify(
@@ -160,11 +193,12 @@ export function installCorrections(
       );
     })()
       .catch(() => {
-        if (!controller.signal.aborted)
-          ctx.ui.notify(
-            "Correction review failed. Check git worktree list for incomplete proposals.",
-            "warning",
-          );
+        if (controller.signal.aborted) return;
+        clearStatus();
+        ctx.ui.notify(
+          "Correction review failed. Check git worktree list for incomplete proposals.",
+          "warning",
+        );
       })
       .finally(() => {
         pending = undefined;
