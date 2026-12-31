@@ -47,6 +47,14 @@ Sandbox notes:
 
 Pi-only global instructions belong in [`APPEND_SYSTEM.md`](.pi/agent/APPEND_SYSTEM.md), including the preference for `ask_user_question`. Run `/reload` after changing these instructions. A trusted project's `.pi/APPEND_SYSTEM.md` replaces the global append file rather than combining with it.
 
+## Automatic correction review
+
+The dotfiles copy of System One watches interactive Pi turns. A local text filter selects likely user corrections and explicit self-corrections. When configured, Jev checks whether the lesson applies across projects (threshold 0.85). Without a configured Jev route, only narrow explicit user cues qualify. A failed judge call skips the proposal. A blocked Autopilot stage is direct evidence and skips the judge. Ordinary command errors do not trigger learning. Pi considers at most three distinct candidates per session and skips new ones while busy.
+
+A separate, tool-free `pi -p` process uses the default model with thinking off. It gets a short exchange with best-effort credential masking and up to three excerpts from committed dotfiles. Jev sees the exchange only. Neither receives raw tool logs, hidden reasoning or the full session from this feature. Excerpts can still contain sensitive text. Start Pi with `PI_LEARN_CORRECTIONS=0` for private work. `/so off` also cancels pending work and disables automatic advice unless overridden by the environment. Closing the session cancels pending work.
+
+After writing a valid replacement, Pi notifies the original session with a short summary when available, the changed file and a review command. This does not start another chat turn. The proposal lives under `dotfiles.worktrees/learn-<id>` on a local `learn/<id>` branch based on the dotfiles checkout's HEAD. Inspect `git -C <path> diff`. This is an uncommitted suggestion, not an approved fix: check for sensitive text, policy changes and regressions before integrating it yourself. Only existing shared instructions, skills, playbooks, Pi's appended prompt and Pi extension files qualify. No live edits, commits, pushes or local memory entries. The explicit `/remember` workflow is unchanged.
+
 ## Session goals
 
 - `/goal <text>` sets or replaces the session's focus.

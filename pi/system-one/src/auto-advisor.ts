@@ -68,7 +68,7 @@ function judgeUsage(response: SystemOneResponse): JudgeUsage | undefined {
   };
 }
 
-function redact(text: string, maxChars: number): string {
+export function redact(text: string, maxChars: number): string {
   return text
     .replace(/-----BEGIN [^-]+-----[\s\S]*?-----END [^-]+-----/g, "[redacted private key]")
     .replace(/\b(Bearer\s+)[A-Za-z0-9._~+/-]+=*/gi, "$1[redacted]")

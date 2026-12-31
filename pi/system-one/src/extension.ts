@@ -6,6 +6,7 @@ import {
 } from "@earendil-works/pi-coding-agent";
 import { registerSystemOneCommands, type SessionStore } from "./commands.ts";
 import { createSessionConfig, invalidSettingsConfig } from "./config.ts";
+import { installCorrections } from "./corrections.ts";
 import { loadStoredConfig } from "./persistence.ts";
 import { installAutomaticDecisionAdvice } from "./auto-advisor.ts";
 
@@ -38,10 +39,9 @@ export default function piSystemOneExtension(pi: ExtensionAPI) {
 
   const { applyProvider } = registerSystemOneCommands(pi, store, configPath);
   applyProvider();
-  installAutomaticDecisionAdvice(
-    pi,
-    () => store.session ?? createSessionConfig(process.env),
-  );
+  const getSession = () => store.session ?? createSessionConfig(process.env);
+  installAutomaticDecisionAdvice(pi, getSession);
+  store.cancelCorrections = installCorrections(pi, getSession);
 
   // Contribute the bundled `system-one` skill (use-case catalog) and the
   // `/judge` prompt shortcut so models can pull judging recipes on demand

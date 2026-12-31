@@ -32,7 +32,7 @@ it("never gates or rewrites tools and does not register mandatory child policies
     },
   } as never);
   assert.equal(handlers.before_agent_start, undefined);
-  assert.equal(handlers.session_shutdown.length, 1);
+  assert.ok(handlers.session_shutdown.length > 0);
   const ctx = { cwd: dir } as never;
   for (const toolName of [
     "read",
@@ -58,5 +58,6 @@ it("never gates or rewrites tools and does not register mandatory child policies
     }
     assert.deepEqual(input, snapshot);
   }
+  for (const shutdown of handlers.session_shutdown) await shutdown({} as never, ctx);
   assert.equal(requests, 0);
 });

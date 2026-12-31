@@ -18,6 +18,7 @@ import { buildSystemOneTool } from "./tool.ts";
 
 export interface SessionStore {
   session?: SessionConfig;
+  cancelCorrections?: () => void;
 }
 
 export function registerSystemOneCommands(
@@ -273,6 +274,7 @@ export function registerSystemOneCommands(
     }
     current.advisoryRevision = (current.advisoryRevision ?? 0) + 1;
     store.session = { ...current, advisoryEnabled: enabled };
+    if (!enabled) store.cancelCorrections?.();
     ctx.ui.notify(
       `Automatic advice preference ${enabled ? "on" : "off"}${configPath ? " (saved)" : " (session only)"}.\n${describeConfig(store.session)}`,
       "info",
