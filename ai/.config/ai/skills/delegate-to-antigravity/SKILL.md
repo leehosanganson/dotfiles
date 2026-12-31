@@ -1,15 +1,17 @@
 ---
 name: delegate-to-antigravity
 description: >-
-  Automatically seek a read-only Google Antigravity (agy) second opinion after
-  two failed fixes, for high-risk reviews, or for consequential architecture
-  choices with competing options. Also handle explicit Antigravity requests.
-  Not for routine work, generic delegation, or automatic edits.
+  Delegate fixes, features and tests to Google Antigravity (agy) when asked
+  to use it for implementation. Use read-only mode for questions, reviews
+  and automatic second opinions after two failed fixes, on high-risk changes
+  or for consequential architecture choices. Do not start edits automatically.
 ---
 
 # Delegate to Antigravity
 
 ## When
+
+Choose the mode from the requested outcome. "Use agy to fix this" means edit files in an isolated worktree. "Ask agy why this fails" means investigate without edits. If the user asks to use agy for an existing task, follow that task's scope; no separate request for write mode is needed.
 
 The main agent automatically requests a read-only opinion when local evidence leaves a material question open and one of these applies:
 
@@ -17,7 +19,7 @@ The main agent automatically requests a read-only opinion when local evidence le
 - A high-risk change affects authentication, migrations, concurrency or destructive operations. Ask for concrete failure cases before delivery.
 - Multiple viable architectural options have significant long-term consequences. Ask which assumption could reverse the choice.
 
-Skip routine reviews, mechanical work and questions a local check can settle. Explicit handoffs remain supported. Keep ownership of scope, integration and verification; this advice never replaces required reviews or approvals.
+Skip automatic calls for routine reviews, mechanical work and questions a local check can settle. Keep ownership of scope, integration and verification; this advice never replaces required reviews or approvals.
 
 ## Strict
 
@@ -34,12 +36,17 @@ Automatic use requires standing permission to share this repository's relevant m
 node "$skill_dir/scripts/run-agy.mjs" --cwd "$workspace" --brief "$brief_file" --read-only
 ```
 
-5. For explicitly authorized implementation only, omit `--read-only` to use accept-edits, and add `--full-rights` when it must run commands, such as installs and tests; without it the first command ends the run. Use a clean worktree; never pass `--allow-dirty` without approval. Plan mode and Git status checks are not a sandbox. Optional flags: `--model ID`, `--thinking LEVEL` (agy effort), `--timeout-min N` (default 30), and `--log-dir NEW_DIR` outside the repository. Direct runs default to 250K compaction unless `AGY_CLI_AUTO_COMPACT_OVERRIDE` is set.
-6. Check the exit status and response. Verify claims against the source. Inspect all changes, including new files, before integrating only in-scope work. Run the acceptance check yourself.
+5. For implementation, run the following command in a clean, isolated worktree. It defaults to `accept-edits`:
+
+```sh
+node "$skill_dir/scripts/run-agy.mjs" --cwd "$worktree" --brief "$brief_file"
+```
+
+Add `--full-rights` when it must run commands, such as installs and tests; without it the first command ends the run. Use a clean worktree; never pass `--allow-dirty` without approval. Plan mode and Git status checks are not a sandbox. Optional flags: `--model ID`, `--thinking LEVEL` (agy effort), `--timeout-min N` (default 30), and `--log-dir NEW_DIR` outside the repository. Direct runs default to 250K compaction unless `AGY_CLI_AUTO_COMPACT_OVERRIDE` is set. 6. Check the exit status and response. Verify claims against the source. Inspect all changes, including new files, before integrating only in-scope work. Run the acceptance check yourself.
 
 ## Asks You?
 
-For explicit requests, ask before sharing material if permission is unclear. If sign-in is required, have the user run `agy` interactively and authenticate locally. Never request an authorization code in chat.
+If the requested outcome is unclear, ask whether to investigate or make changes. For explicit requests, ask before sharing material if permission is unclear. If sign-in is required, have the user run `agy` interactively and authenticate locally. Never request an authorization code in chat.
 
 ## Output
 
