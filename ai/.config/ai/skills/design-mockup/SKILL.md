@@ -1,17 +1,24 @@
 ---
 name: design-mockup
 description: >-
-  Show what a product will look like after a feature is built: draw its screens in
-  an open source, Figma-like design file, then export pictures and a short film
-  of the main step for the issue. Works from a copy of the running page or from a
-  small sketch. Use when an issue, feature brief, or design needs a mock-up. Don't
-  use to decide what to build (use /product-design), to build the screen (use
-  /frontend-design), or to film a finished product.
+  Show what a product will look like after a feature is built: draft the change
+  in the running product, or draw it in an open source, Figma-like design file,
+  then put pictures and a short film of the main step in the issue. Use when an
+  issue, feature brief, or design needs a mock-up. Don't use to decide what to
+  build (use /product-design), to build the screen (use /frontend-design), or to
+  film a finished product.
 ---
 
 ## When
 
 Use when the form of a feature is picked, or two or three forms must be compared, and people need to see the result before the work starts. `/product-design` and `/frontend-design` call it for their pictures. Do not use for a repair with one obvious look: a picture of the current screen with a note is enough.
+
+## Pick the way
+
+- **Draft in the product** when it runs and has most of the parts. Change its screens roughly on a branch that is never merged, with sample data. Its parts, colors, and sizes are then right by themselves, and nothing has to be copied from a drawing into code. Follow [Draft](#draft).
+- **Draw in a design file** when there is no product yet, the screen needs parts it does not have, or a person wants to move things around. Follow [Draw](#draw).
+
+Two kinds of readers use the result. People need pictures, and a film when something moves, shown in the issue itself. Agents need text: each part with its name in the code, its size, its distance to the next part, and its color name. One screen as text takes less room than its picture, and an agent does not have to guess a size from it. Give both. The text never replaces the pictures.
 
 ## Strict
 
@@ -21,11 +28,19 @@ Use when the form of a feature is picked, or two or three forms must be compared
 - The product's code is the source for everything that exists; the design file is the source only for what is new. Start from the running screen or from the project's base file made from it, never from the drawing of another feature: old drawings carry old mistakes.
 - Keep everything the real screen shows. When something should go, list it as a change of the product. A drawing that quietly leaves things out looks calmer than the product can be.
 - Repeated parts come from the project's component library, with the name they have in the code. Colors and text sizes are the product's named values (tokens). Anything else is a new part and is listed as one.
-- Export pictures and film from the design file again after a change; do not retouch a picture.
+- Export pictures, film, and text again after a change; do not retouch a picture.
 - Work in a scratch folder. Do not add the design tool to the project's dependencies.
 - Look at every exported picture and at pictures from the start, middle, and end of each film before you show them.
 
-## Steps
+## Draft
+
+1. **Look for the project's command** that writes a user journey from the running product as text, pictures, and film. Use it for the steps below. Without one, take the pictures and the film with the browser tests of the project, and write the change list by hand.
+2. **Write down today's journey** before you change anything.
+3. **Change the screens** on a branch that is never merged. Skip the server and tidy code; settle where things are and what happens after a press. Include the state that is easy to misunderstand.
+4. **Write the journey down again and compare.** The lines that differ are the change list. Remove those that do not belong to the feature, and mark each part that is new to the product.
+5. **Put it in the issue:** all screens in order, the film when something moves, then the change list. Store the files as in step 8 of [Draw](#draw). After the build, the same comparison against these files shows what does not match yet.
+
+## Draw
 
 1. **Set up once.** The tool is OpenPencil (MIT licence). It opens and writes Figma's `.fig` files, and its command line works without a window. Follow [the setup and command notes](references/openpencil.md).
 2. **List the states.** From the user stories, name the two to four moments that explain the feature: before, after the main action, and the one state that is easy to misunderstand. Choose the sizes that matter, usually a computer and a phone.
@@ -44,7 +59,7 @@ No, when the form is picked: draw it and show it. Ask before installing somethin
 
 ## Output
 
-The design file, one picture for each state and size, and a short film when something moves, stored and linked by a fixed version, with the change list.
+One picture for each state and size and a short film when something moves, shown in the issue, with the change list below them and the draft branch or design file linked by a fixed version.
 
 ## Best Size
 
