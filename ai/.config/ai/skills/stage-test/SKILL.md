@@ -28,8 +28,8 @@ The main agent owns the stage and its coordination. Load and follow the relevant
 
 Keep the local machine light when the project's CI already runs a check on pull requests.
 
-- **Locally:** the tests of the changed code, a build, a type check, and the quick lint. Run a heavy suite locally only when CI does not run it, CI is unavailable, or a failure must be reproduced; then run just the failing part.
-- **On CI:** the full suites, browser and container tests, and other platforms. When publication is authorized, push the scoped change after the local checks pass and open the PR as a draft, so CI runs early. Without that authorization, do not push; run what is needed locally.
+- **Locally:** the tests of the changed code, a build, a type check, and the quick lint. For changed behavior, run relevant unit tests and a scoped end-to-end check locally, including affected executable user journeys where available. Exercise the integrated result, not only mocks. If the environment prevents it, name the missing check and require equivalent evidence before calling it verified. Run a heavy suite locally only when CI does not run it, CI is unavailable, or a failure must be reproduced; then run just the failing part.
+- **On CI:** the full applicable suites, including browser, container and behavior-driven journey tests, and other platforms. This does not replace the focused local checks. When publication is authorized, push the scoped change after the local checks pass and open the PR as a draft, so CI runs early. Without that authorization, do not push; run what is needed locally.
 - **Confirm coverage.** Read the workflow before relying on it: a suite that is skipped, filtered by path, or allowed to fail is not covered. Suggest moving a heavy check that runs only locally into CI.
 - **Evidence.** A finished, passing CI run for the exact head counts as verification. A pending, skipped, or missing run does not. Continue independent work while it runs.
 

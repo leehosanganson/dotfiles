@@ -4,6 +4,8 @@ Keep this directory vendor-neutral: its skills, agents, prompts, and playbooks d
 
 For substantive tasks, use the `/autopilot` skill as the workflow entry point. It selects a task playbook; playbooks sequence capability skills and identify relevant `principle-*` skills. Write callable skill references as `/skill-name` and identify workflows with `Playbook: name`. Leaf skills are the canonical actionable guidance and can be used by delegated agents. Autopilot's references hold workflow routing and indexes, not duplicate copies of leaf skill content.
 
+For feature work, follow Playbook: feature-work through the authorized stopping point. Carry the same requirement IDs from the user story to the journey, design, technical plan, contributor brief, verification and review. After an interruption, check the evidence, not just the task labels. Repository-specific requirements still apply.
+
 Load only context relevant to the current task and decision; avoid preloading whole skill or tool catalogs. Defer stage-specific guidance until its owner needs it. Keep simple questions and one-step tasks lightweight.
 
 When writing or editing Markdown files, keep each prose paragraph on one source line and let the editor wrap it visually, unless the repository specifies a different convention. Preserve intentional Markdown line breaks and do not reflow untouched text.

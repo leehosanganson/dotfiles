@@ -4,7 +4,7 @@ Use one fixed shape for every contributor brief and report. Cheap models follow 
 
 ## Task card
 
-Fill every field; write `none` rather than dropping one. Point to files, plans, and trail rows by path instead of pasting their contents.
+Fill every field; write `none` rather than dropping one. Point to files, plans, and trail rows by path. For review, require `/code-review` and supply the full task diff, requirement IDs, current revision and actual test logs. If read-only access blocks a relevant file, supply its complete safe contents. Never broaden access to private configuration or unrelated projects. If evidence cannot be shared safely, report the review incomplete.
 
 ```markdown
 ## Goal
