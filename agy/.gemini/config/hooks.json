@@ -1,0 +1,11 @@
+{
+  "langfuse": {
+    "Stop": [
+      {
+        "type": "command",
+        "command": "node ./langfuse.mjs",
+        "timeout": 8
+      }
+    ]
+  }
+}

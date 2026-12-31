@@ -1,0 +1,8 @@
+{
+  "baseUrl": "https://langfuse.homelab.leehosanganson.dev",
+  "publicKeyFile": "~/.config/sops-nix/secrets/langfuse-public-key",
+  "secretKeyFile": "~/.config/sops-nix/secrets/langfuse-secret-key",
+  "userId": "ansonlee",
+  "neonUsdPerMillion": { "input": 3, "output": 15, "cacheRead": 0.15 },
+  "traceName": "{repo} · {branch} · agy"
+}
