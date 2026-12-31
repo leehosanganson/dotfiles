@@ -1,4 +1,5 @@
 alias cc='claude'
+alias agy='AGY_CLI_AUTO_COMPACT_OVERRIDE=250K agy'
 alias k='kubectl'
 alias vim='nvim'
 alias v='nvim'
