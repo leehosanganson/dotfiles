@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 
-const usage = `run-agy.mjs --cwd DIR --brief FILE [--read-only [--brief-only]] [--allow-dirty]
+const usage = `run-agy.mjs --cwd DIR --brief FILE [--read-only [--brief-only] | --full-rights] [--allow-dirty]
   [--model ID] [--thinking LEVEL] [--timeout-min N] [--log-dir NEW_DIR]`;
 
 function gitState(cwd) {
@@ -24,6 +24,7 @@ function prepare() {
   const { values: opts } = parseArgs({ options: {
     cwd: string, brief: string, model: string, thinking: string, 'log-dir': string, 'timeout-min': string,
     'brief-only': { type: 'boolean' }, 'read-only': { type: 'boolean' }, 'allow-dirty': { type: 'boolean' },
+    'full-rights': { type: 'boolean' },
   } });
   if (!opts.cwd || !opts.brief) throw new Error(usage);
   if (process.env.AGY_DELEGATE_DEPTH || Number(process.env.PI_DELEGATE_DEPTH) > 0) throw new Error('refusing nested delegation');
@@ -35,7 +36,10 @@ function prepare() {
   if (!(timeout >= 1 && timeout <= 2147483647)) throw new Error('invalid --timeout-min');
   const readOnly = Boolean(opts['read-only']);
   if (opts['brief-only'] && !readOnly) throw new Error('--brief-only requires --read-only');
+  if (opts['full-rights'] && readOnly) throw new Error('--full-rights cannot be used with --read-only');
   const before = gitState(cwd);
+  // Commands run without asking, so the user's own checkout is not the place for them.
+  if (opts['full-rights'] && !before) throw new Error('--full-rights needs a Git worktree');
   if (!readOnly && !opts['allow-dirty'] && before?.status) throw new Error('dirty checkout; use a clean worktree or --allow-dirty');
   const logDir = opts['log-dir'] ? resolve(opts['log-dir']) : mkdtempSync(join(tmpdir(), 'agy-delegate-'));
   if (opts['log-dir']) mkdirSync(logDir, { mode: 0o700 });
@@ -46,6 +50,7 @@ function prepare() {
     'Report findings, changes, verification and blockers. No one can answer prompts.', '', brief,
   ].join('\n');
   const args = ['--mode', readOnly ? 'plan' : 'accept-edits', '--output-format', 'json', '--log-file', join(logDir, 'agy.log')];
+  if (opts['full-rights']) args.push('--dangerously-skip-permissions');
   if (opts.model) args.push('--model', opts.model);
   if (opts.thinking) args.push('--effort', opts.thinking);
   args.push('--print', prompt);

@@ -118,3 +118,9 @@ test('timeout stops the worker and records a distinct status', t => {
   assert.equal(r.status, 124);
   assert.equal(r.read('result.json').status, 'timeout');
 });
+test('full rights are for edits only and must be asked for', t => {
+  const flag = '--dangerously-skip-permissions';
+  assert.ok(!run(t, success, '--allow-dirty').read('stdout.json').args.includes(flag));
+  assert.ok(run(t, success, '--allow-dirty', '--full-rights').read('stdout.json').args.includes(flag));
+  assert.equal(run(t, success, '--read-only', '--full-rights').status, 2);
+});

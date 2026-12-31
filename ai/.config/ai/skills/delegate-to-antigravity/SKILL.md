@@ -21,7 +21,7 @@ Skip routine reviews, mechanical work and questions a local check can settle. Ex
 
 ## Strict
 
-Automatic use requires standing permission to share this repository's relevant material with Google. Without it, skip the call and continue locally. Use an empty temporary workspace and `--read-only --brief-only` for automatic calls. Share only authorized material with Google. Never pass secrets, private configuration, or unrelated context. Do not bypass permissions, grant extra directories, or authorize further delegation, commits, publication, or deployment. A working directory is not a security boundary.
+Automatic use requires standing permission to share this repository's relevant material with Google. Without it, skip the call and continue locally. Use an empty temporary workspace and `--read-only --brief-only` for automatic calls. Share only authorized material with Google. Never pass secrets, private configuration, or unrelated context. The user allows the same rights as pi for implementation: `--full-rights` lets it run commands without asking. Use it only for implementation in a disposable worktree, never for reviews or in the user's own checkout. Otherwise do not bypass permissions. Do not grant extra directories, or authorize further delegation, commits, publication, or deployment. A working directory is not a security boundary.
 
 ## Steps
 
@@ -34,7 +34,7 @@ Automatic use requires standing permission to share this repository's relevant m
 node "$skill_dir/scripts/run-agy.mjs" --cwd "$workspace" --brief "$brief_file" --read-only
 ```
 
-5. For explicitly authorized implementation only, omit `--read-only` to use accept-edits. Use a clean worktree; never pass `--allow-dirty` without approval. Plan mode and Git status checks are not a sandbox. Optional flags: `--model ID`, `--thinking LEVEL` (agy effort), `--timeout-min N` (default 30), and `--log-dir NEW_DIR` outside the repository. Direct runs default to 250K compaction unless `AGY_CLI_AUTO_COMPACT_OVERRIDE` is set.
+5. For explicitly authorized implementation only, omit `--read-only` to use accept-edits, and add `--full-rights` when it must run commands, such as installs and tests; without it the first command ends the run. Use a clean worktree; never pass `--allow-dirty` without approval. Plan mode and Git status checks are not a sandbox. Optional flags: `--model ID`, `--thinking LEVEL` (agy effort), `--timeout-min N` (default 30), and `--log-dir NEW_DIR` outside the repository. Direct runs default to 250K compaction unless `AGY_CLI_AUTO_COMPACT_OVERRIDE` is set.
 6. Check the exit status and response. Verify claims against the source. Inspect all changes, including new files, before integrating only in-scope work. Run the acceptance check yourself.
 
 ## Asks You?
