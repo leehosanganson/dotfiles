@@ -36,7 +36,9 @@ The main agent owns the lifecycle, acceptance checks, scope and decisions. Use t
 4. **Remember** only the result, evidence pointer and remaining gap in the current task record. Reuse complete, unchanged guidance still in context across turns, stages and retries. Load missing, stale, partial or uncertain guidance, including after context loss. Each contributor checks its own context. Never carry approval or completion to a new task.
 5. **Stop** on verified completion, cancellation, a real blocker, an approval boundary or an exhausted budget. Yield for pending background work. Otherwise use the evidence to decide the next step; change a failed approach rather than repeating it blindly.
 
-After a handoff or compaction, reconcile todos, active work, blockers and user decisions with live evidence. Required independent review applies to bounded Autopilot PR delivery, not a draft opened solely for CI; require a successful evaluator verdict before marking it ready. The implementer cannot serve as that evaluator. This requirement takes precedence over generic sequential-check guidance.
+After a handoff or compaction and before declaring completion, reconcile todos, active work, blockers and user decisions with the full requested outcome, acceptance criteria and live evidence. Add missing in-scope work to the task record. A finished todo list alone does not establish completion.
+
+Required independent review applies to bounded Autopilot PR delivery, not a draft opened solely for CI; require a successful evaluator verdict before marking it ready. The implementer cannot serve as that evaluator. This requirement takes precedence over generic sequential-check guidance.
 
 ### Applying the loop
 
@@ -109,6 +111,8 @@ exists. A stage is complete only when its acceptance evidence is verified.
 Record inactive or already-complete stages with a brief reason when they would
 otherwise be expected for the selected route. Use bounded contributor tasks only
 when useful; they support, but do not replace, the main agent's ownership.
+
+When the selected route includes Test, explicitly invoke `/stage-test` at Test entry, before Deploy or completion. Passing tests or benchmarks provide evidence but do not replace the stage invocation.
 
 | Stage  | Possible bounded contributor roles | Stage skill                                 | Invoke                                                                                                                        | Principles                                                                                                 | Exit evidence                                                                             |
 | ------ | ---------------------------------- | ------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
