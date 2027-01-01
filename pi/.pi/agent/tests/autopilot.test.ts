@@ -1,26 +1,41 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import registerAutopilot from "../extensions/autopilot.ts";
 
-function harness() {
+const agentDir = join(import.meta.dirname, "..");
+function harness(cwd = agentDir) {
+  const pathFor = (skill: string) => join(cwd, "skills", skill, "SKILL.md");
+  const history: any[] = [];
+  const ctx = { cwd, sessionManager: { buildSessionProjection: () => ({ messages: history }) } };
   const handlers = new Map<string, any>();
   const messages: any[] = [];
   const receipts: unknown[] = [];
   registerAutopilot({
+    getCommands: () => ["autopilot", "stage-plan", "stage-build", "stage-test", "stage-deploy", "delegate"].map(skill => ({
+      name: `skill:${skill}`, source: "skill", sourceInfo: { path: pathFor(skill) },
+    })),
     on: (name: string, handler: unknown) => handlers.set(name, handler),
     sendMessage: (message: unknown) => messages.push(message),
     appendEntry: (type: string, data: unknown) => receipts.push({ type, data }),
   } as never);
   return {
     messages, receipts,
-    start: (prompt: string, messageType = "user") => handlers.get("before_agent_start")?.({ messageType, prompt }),
-    read: (skill: string, isError = false) => handlers.get("tool_result")?.({
-      toolName: "read", input: { path: `/skills/${skill}/SKILL.md` }, isError, content: [],
-    }),
-    call: (toolName: string, input: unknown) => handlers.get("tool_call")?.({ toolName, input }),
+    start: (prompt: string, messageType = "user") => handlers.get("before_agent_start")?.({ messageType, prompt }, ctx),
+    history,
+    project: (messages = history) => handlers.get("context")?.({ messages }, { cwd }),
+    abort: () => handlers.get("agent_before_settle")?.({ outcome: "aborted" }),
+    read(skill: string, isError = false, text = readFileSync(pathFor(skill), "utf8"), path = pathFor(skill)) {
+      const id = String(history.length);
+      const input = { path };
+      const result = { toolName: "read", toolCallId: id, isError, content: [{ type: "text", text }] };
+      history.push({ role: "assistant", content: [{ type: "toolCall", id, name: "read", arguments: input }] },
+        { role: "toolResult", ...result });
+      handlers.get("tool_result")?.({ ...result, input }, ctx);
+    },
+    call: (toolName: string, input: unknown) => handlers.get("tool_call")?.({ toolName, input }, ctx),
     result: (event: unknown, ctx?: unknown) => handlers.get("tool_result")?.(event, ctx),
   };
 }
@@ -31,6 +46,37 @@ test("ordinary small edits do not activate a lifecycle or require delegation", (
   assert.equal(h.call("edit", { path: "README.md" }), undefined);
   assert.equal(h.call("write", { path: "note.md" }), undefined);
   assert.equal(h.messages.length, 0);
+});
+
+test("only an exact projected custom guide suppresses prompt injection", () => {
+  const h = harness();
+  const prompt = "/skill:autopilot Fix";
+  const guide = h.start(prompt).message;
+  h.history.push({ role: "custom", ...guide });
+  assert.equal(h.start(prompt), undefined);
+  assert.match(h.call("edit", {}).reason, /stage-plan/);
+  h.history[0].content += " changed";
+  assert.deepEqual(h.start(prompt).message, guide);
+  h.history[0] = { role: "custom", ...guide, customType: "other" };
+  assert.deepEqual(h.start(prompt).message, guide);
+  h.history.length = 0;
+  assert.deepEqual(h.start(prompt).message, guide);
+});
+
+test("tool activation reuses a projected guide without bypassing gates", () => {
+  const h = harness();
+  const guide = h.start("/skill:autopilot Fix").message;
+  h.history.push({ role: "custom", ...guide });
+  h.start("Continue");
+  h.read("autopilot");
+  assert.match(h.call("edit", {}).reason, /stage-plan/);
+  h.start("Publish");
+  assert.match(h.call("bash", { command: "git push" }).reason, /missing: \/autopilot/);
+  assert.equal(h.messages.length, 0);
+  h.history.length = 0;
+  h.start("Continue");
+  h.read("autopilot");
+  assert.deepEqual(h.messages, [guide]);
 });
 
 test("loading Autopilot activates stage checks without forcing a contributor", () => {
@@ -93,7 +139,7 @@ test("delegation and review require applicable guidance in an active workflow", 
   assert.equal(h.call("subagent", { agent: "evaluator" }), undefined);
 });
 
-test("custom continuation retains guidance and new requests clear it", () => {
+test("custom continuation retains guidance but a new request needs projected evidence", () => {
   const h = harness();
   h.start("/skill:autopilot Fix");
   h.read("stage-plan");
@@ -102,6 +148,75 @@ test("custom continuation retains guidance and new requests clear it", () => {
   assert.equal(h.call("edit", {}), undefined);
   h.start("/skill:autopilot Next task");
   assert.match(h.call("edit", {})?.reason ?? "", /stage-plan/);
+});
+
+test("projected full reads survive new prompts without carrying activation", () => {
+  const h = harness();
+  h.start("/skill:autopilot Fix");
+  h.read("stage-plan");
+  h.read("stage-build");
+  h.start("Ordinary request");
+  h.project();
+  assert.equal(h.call("subagent", { agent: "worker" }), undefined);
+  h.start("/skill:autopilot Next");
+  h.project();
+  assert.equal(h.call("edit", {}), undefined);
+  assert.match(h.call("subagent", { agent: "worker" })?.reason, /delegate/);
+  h.project(h.history.slice(2));
+  assert.match(h.call("edit", {})?.reason, /stage-plan/);
+});
+
+test("only matching complete read results in this session count", () => {
+  const h = harness();
+  h.start("/skill:autopilot Fix");
+  h.read("stage-plan", true);
+  h.read("stage-plan", false, "---");
+  h.read("stage-plan", false, undefined, "/unregistered/stage-plan/SKILL.md");
+  h.project();
+  assert.match(h.call("edit", {})?.reason, /stage-plan/);
+  h.read("stage-plan");
+  const child = harness();
+  child.start("/skill:autopilot Fix");
+  child.project(h.history);
+  assert.match(child.call("edit", {})?.reason, /stage-plan/);
+  h.abort();
+  h.start("/skill:autopilot Next");
+  h.project();
+  assert.match(h.call("edit", {})?.reason, /stage-plan/);
+});
+
+test("nested reads remain usable in the same request but do not carry over", () => {
+  const h = harness();
+  h.start("/skill:autopilot Fix");
+  const path = join(agentDir, "skills/stage-plan/SKILL.md");
+  h.result({ toolName: "read", toolCallId: "outer/1", parentToolCallId: "outer", input: { path },
+    content: [{ type: "text", text: readFileSync(path, "utf8") }], isError: false }, { cwd: agentDir });
+  h.project([{ role: "toolResult", toolName: "codemode", toolCallId: "outer", isError: false, content: [] }]);
+  assert.match(h.call("edit", {})?.reason, /stage-build/);
+  h.start("/skill:autopilot Next");
+  h.project();
+  assert.match(h.call("edit", {})?.reason, /stage-plan/);
+});
+
+test("registered cwd skills must remain complete and current", (t) => {
+  const cwd = mkdtempSync(join(tmpdir(), "autopilot-skills-"));
+  t.after(() => rmSync(cwd, { recursive: true, force: true }));
+  const dir = join(cwd, "skills", "stage-plan");
+  mkdirSync(dir, { recursive: true });
+  const path = join(dir, "SKILL.md");
+  writeFileSync(path, "plan A");
+  const h = harness(cwd);
+  h.start("/skill:autopilot Fix");
+  h.read("stage-plan");
+  h.start("/skill:autopilot Next");
+  h.project();
+  assert.match(h.call("edit", {})?.reason, /stage-build/);
+  writeFileSync(path, "plan B");
+  assert.match(h.call("edit", {})?.reason, /stage-plan/);
+  h.read("stage-plan");
+  assert.match(h.call("edit", {})?.reason, /stage-build/);
+  rmSync(path);
+  assert.match(h.call("edit", {})?.reason, /stage-plan/);
 });
 
 test("failed nested test results retain their actual output", () => {
