@@ -134,6 +134,8 @@ Run the loader-level regression checks with `node --test pi/tests/autopilot-reco
 
 The session `todo` tool lets the agent add, list, resume, reconcile, complete, reopen, deprecate, and clear tasks. Deprecated tasks can include a reason and stay in the session history, but they do not count as open work. The minimal Powerline status shows the number of open tasks.
 
+Press `Alt+T` in the terminal editor (or run `/todos pick`) to see open tasks, even while Pi works. Use Up/Down to select one. Enter inserts a quote such as `> Todo #3: Run tests` at the cursor without sending it. Add a question like “What’s the status?” or an instruction like “Focus on this next.” Esc closes the picker without changing your draft.
+
 `/todos` switches between the full task list and the open-only list. Completed and deprecated tasks are hidden in the open-only view; the status line itself is display-only and does not have click actions.
 
 Before writing execution todos, the agent gathers relevant code, tests, constraints, dependencies, and file ownership. For multi-branch work, each branch or PR gets one outcome todo naming its worktree, dependencies, bounded contributor assignments, and authorized delivery gate. Independent branch slices run in parallel with isolated writers. Tests, independent review, CI, and authorized merge are acceptance criteria of that branch todo, not disconnected activity todos. The main agent owns lifecycle sequencing, integration, the merge queue, and final verification; contributors support bounded slices rather than whole stages. Dependent branches stay ordered, and a todo never grants merge permission.

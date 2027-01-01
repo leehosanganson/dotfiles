@@ -7,9 +7,14 @@ function createTodoTool() {
   const commands = new Map<string, any>();
   const handlers = new Map<string, any>();
   let status = "";
+  const shortcuts = new Map<string, any>();
+  let draft = "Status?";
+  let widget: string[] | undefined;
+  let input: ((data: string) => unknown) | undefined;
   let notification = "";
   const pi = {
     on: (event: string, handler: unknown) => handlers.set(event, handler),
+    registerShortcut: (key: string, spec: unknown) => shortcuts.set(key, spec),
     registerCommand: (name: string, registered: unknown) => {
       commands.set(name, registered);
     },
@@ -26,6 +31,13 @@ function createTodoTool() {
       setStatus: (_key: string, value: string) => {
         status = value;
       },
+      setWidget: (_key: string, lines?: string[]) => { widget = lines; },
+      onTerminalInput: (handler: typeof input) => {
+        input = handler;
+        return () => { input = undefined; };
+      },
+      getEditorText: () => draft,
+      pasteToEditor: (text: string) => { draft += text; },
       notify: (value: string) => {
         notification = value;
       },
@@ -61,6 +73,10 @@ function createTodoTool() {
         },
       }, ctx),
     renderResult: (result: unknown) => tool.renderResult(result, {}, ctx.ui.theme),
+    openPicker: () => shortcuts.get("alt+t").handler(ctx),
+    key: (data: string) => input?.(data),
+    widget: () => widget?.join("\n"),
+    draft: () => draft,
     getStatus: () => status,
     getNotification: () => notification,
   };
@@ -409,6 +425,42 @@ test("todos command toggles between the complete list and open-only view", async
   assert.match(todo.getNotification(), /No open todos/);
 });
 
+test("picker quotes an open todo without sending or interrupting work", async () => {
+  const todo = createTodoTool();
+  await todo.startRequest();
+  for (const text of ["First", "Closed", "Dropped", "Run\ntests"]) await todo.execute({ action: "add", text });
+  await todo.execute({ action: "toggle", id: 2 });
+  await todo.execute({ action: "deprecate", id: 3 });
+  await todo.openPicker();
+  assert.match(todo.widget()!, /#1: First/);
+  assert.doesNotMatch(todo.widget()!, /Closed|Dropped/);
+  todo.key("\x1b[B");
+  assert.deepEqual(todo.key("\r"), { consume: true });
+  assert.equal(todo.draft(), "Status?\n> Todo #4: Run tests\n");
+  assert.equal(todo.widget(), undefined);
+  assert.equal(todo.key("\r"), undefined);
+  assert.equal((await todo.settle())?.continue, true);
+});
+
+test("picker handles no work, cancellation, stale selection and incoming dialogs", async () => {
+  const todo = createTodoTool();
+  await todo.runCommand("todos", "pick");
+  assert.equal(todo.getNotification(), "No open todos");
+  await todo.execute({ action: "add", text: "One" });
+  await todo.runCommand("todos", "pick");
+  assert.deepEqual(todo.key("\x1b"), { consume: true });
+  assert.equal(todo.widget(), undefined);
+  await todo.openPicker();
+  await todo.execute({ action: "clear" });
+  await todo.execute({ action: "add", text: "Replacement" });
+  todo.key("\r");
+  assert.equal(todo.draft(), "Status?");
+  await todo.openPicker();
+  await todo.startDialog();
+  assert.equal(todo.widget(), undefined);
+  assert.equal(todo.key("\r"), undefined);
+});
+
 test("tool result view hides closed tasks until expanded", async () => {
   const todo = createTodoTool();
   await todo.execute({ action: "add", text: "open work" });
@@ -436,6 +488,7 @@ test("restores legacy done records from session history", async () => {
     on: (event: string, handler: unknown) => {
       if (event === "session_start") sessionStart = handler;
     },
+    registerShortcut: () => {},
     registerCommand: () => {},
     registerTool: (registered: unknown) => {
       tool = registered;

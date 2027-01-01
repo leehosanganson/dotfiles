@@ -1,6 +1,6 @@
 import { StringEnum } from "@earendil-works/pi-ai";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { Text, truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
+import { isKeyRelease, matchesKey, Text, truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
 import { Type } from "typebox";
 
 type TodoStatus = "open" | "done" | "deprecated";
@@ -57,6 +57,7 @@ export default function (pi: ExtensionAPI) {
   let todos: Todo[] = [];
   let nextId = 1;
   let showAllTodos = false;
+  let closePicker: (() => void) | undefined;
   let continueEnabled = true;
   let interactiveInput = false;
   let resumableRequest = false;
@@ -93,6 +94,7 @@ export default function (pi: ExtensionAPI) {
   };
 
   const reconstructState = (ctx: ExtensionContext) => {
+    closePicker?.();
     todos = [];
     nextId = 1;
     showAllTodos = false;
@@ -184,7 +186,9 @@ export default function (pi: ExtensionAPI) {
       !/Command exited with code [1-9]/.test(text);
     if (event.toolName === "edit" || event.toolName === "write" || testCommand) currentRequest.progress++;
   });
+  pi.on("session_shutdown", () => closePicker?.());
   pi.on("ui_prompt_start", () => {
+    closePicker?.();
     paused = true;
     resumableRequest = false;
     currentRequest = undefined;
@@ -465,9 +469,58 @@ export default function (pi: ExtensionAPI) {
     },
   });
 
+  // A blocking select dialog would clear the current request's continuation scope.
+  const pickTodo = (ctx: ExtensionContext) => {
+    if (ctx.mode !== "tui") return ctx.ui.notify("Todo picker requires the terminal UI", "info");
+    closePicker?.();
+    const open = todos.filter((todo) => todo.status === "open");
+    if (!open.length) return ctx.ui.notify("No open todos", "info");
+
+    const label = (todo: Todo) => `#${todo.id}: ${todo.text.replace(/[\s\p{Cc}]+/gu, " ")}`;
+    let index = 0;
+    const draw = () => {
+      const start = Math.max(0, Math.min(index - 2, open.length - 5));
+      ctx.ui.setWidget("todo-picker", [
+        ctx.ui.theme.fg("accent", `Open todos (${index + 1}/${open.length})  ↑↓ move · Enter quote · Esc close`),
+        ...open.slice(start, start + 5).map((todo) => todo === open[index]
+          ? ctx.ui.theme.fg("accent", `› ${label(todo)}`)
+          : `  ${label(todo)}`),
+      ]);
+    };
+    const unsubscribe = ctx.ui.onTerminalInput((data) => {
+      if (isKeyRelease(data)) return;
+      if (matchesKey(data, "up") || matchesKey(data, "down")) {
+        index = (index + (matchesKey(data, "up") ? -1 : 1) + open.length) % open.length;
+        draw();
+      } else if (matchesKey(data, "enter")) {
+        const selected = open[index];
+        closePicker?.();
+        if (selected.status !== "open" || !todos.includes(selected)) {
+          ctx.ui.notify("That todo is no longer open", "info");
+        } else {
+          const prefix = ctx.ui.getEditorText() ? "\n" : "";
+          ctx.ui.pasteToEditor(`${prefix}> Todo ${label(selected)}\n`);
+        }
+      } else if (matchesKey(data, "escape") || matchesKey(data, "alt+t")) {
+        closePicker?.();
+      } else {
+        return;
+      }
+      return { consume: true };
+    });
+    closePicker = () => {
+      unsubscribe();
+      closePicker = undefined;
+      ctx.ui.setWidget("todo-picker", undefined);
+    };
+    draw();
+  };
+
+  pi.registerShortcut("alt+t", { description: "Quote an open todo", handler: pickTodo });
   pi.registerCommand("todos", {
-    description: "Toggle between open todos and the full list",
-    handler: async (_args, ctx) => {
+    description: "Toggle open/all todos, or use /todos pick to quote an open todo (Alt+T)",
+    handler: async (args, ctx) => {
+      if (args.trim() === "pick") return pickTodo(ctx);
       showAllTodos = !showAllTodos;
       const visibleTodos = showAllTodos ? todos : todos.filter((todo) => todo.status === "open");
       const message = visibleTodos.length
