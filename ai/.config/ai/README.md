@@ -36,6 +36,8 @@ Learn the code first with `/how` (explain how code works), `/why` (find why code
 
 ### 2. Design
 
+Use `/design-to-ticket` to explore a feature together, compare visual alternatives and file a ticket in the chosen tracker as soon as you agree on the idea. Refine the same ticket later.
+
 For a feature, first use `/product-design` to decide what is worth building and in what form, with `/design-mockup` for the pictures and the film that show the result before the work starts, then `/frontend-design` for the user journeys and screens; the journeys later prove that the feature works. Use `/architect` to sketch types and boundaries, `/arena` to compare alternatives, and `/interrogate` to examine the proposed change for gaps.
 
 ### 3. Build
@@ -69,7 +71,7 @@ The inventory below lists shared invokable skills by capability area, then Autop
 ### Skills
 
 - **Workflow and understanding:** `/autopilot`, `/plan`, `/stage-plan`, `/stage-design`, `/stage-build`, `/stage-test`, `/stage-deploy`, `/project-context`, `/how`, `/why`, `/teach`, `/catch-up`, `/figure-it-out`, `/show-me-your-work`, `/delegate`, `/self-improvement`.
-- **Design, build, and verification:** `/product-design`, `/design-mockup`, `/architect`, `/arena`, `/council`, `/interrogate`, `/sdlc-readiness`, `/compliance-checklist`, `/tdd`, `/language-best-practices`, `/deslop`, `/no-comments`, `/create-verification-skill`, `/blast-radius`, `/benchmark-checklist`.
+- **Design, build, and verification:** `/design-to-ticket`, `/product-design`, `/design-mockup`, `/architect`, `/arena`, `/council`, `/interrogate`, `/sdlc-readiness`, `/compliance-checklist`, `/tdd`, `/language-best-practices`, `/deslop`, `/no-comments`, `/create-verification-skill`, `/blast-radius`, `/benchmark-checklist`.
 - **Review and delivery:** `/code-review`, `/fix-issues`, `/make-pr-easy-to-review`, `/raise-pr`, `/babysit`, `/get-pr-comments`, `/fix-merge-conflicts`, `/fix-ci`, `/github-ops`.
 - **Domain and content:** `/frontend-design`, `/journey-storyboard`, `/blog-topic-search`, `/content-writer`, `/remember`, `/documentation`, `/ask-me-anything`, `/write-notes`, `/write-report`, `/research`, `/subscription-usage`, `/diagnose-issues`, `/gitops-ops`, `/kubernetes-ops`, `/nixos-ops`.
 - **Principles:** `/principle` index plus 26 focused skills listed below.
