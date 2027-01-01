@@ -10,7 +10,6 @@ import {
   formatCandidateRanking,
   installAutomaticDecisionAdvice,
   isWithinCwd,
-  MAX_EVALUATIONS_PER_SESSION,
   operationAdvice,
   shouldSurfaceAdvice,
   SYSTEM_ONE_USAGE_ENTRY,
@@ -296,7 +295,7 @@ describe("automatic System One usage recording", () => {
     ]);
   });
 
-  it("records a failed judge call, so the session cap counts it after a resume", async () => {
+  it("records a failed judge call even without usage data", async () => {
     const { pi, handlers, entries } = recordingPi();
     installAutomaticDecisionAdvice(pi as never, () => createSessionConfig({}), async () => {
       throw new Error("Configured System One model request failed");
@@ -353,7 +352,7 @@ describe("automatic System One failure notice", () => {
 describe("judge calls per session", () => {
   const bash = (id: string) => ({ type: "tool_call", toolName: "bash", toolCallId: id, input: { command: "sudo apt update" } });
 
-  it("stops automatic judge calls at the session cap, warns once, and keeps the count across a resume", async () => {
+  it("allows eight calls per turn beyond 100 calls and after a resume", async () => {
     const { pi, handlers } = recordingPi();
     let calls = 0;
     const judge = async () => { calls += 1; return undefined; };
@@ -363,19 +362,20 @@ describe("judge calls per session", () => {
       sessionManager: { ...context().sessionManager, getEntries: () => entries } };
     installAutomaticDecisionAdvice(pi as never, () => createSessionConfig({}), judge as never, judge as never);
     handlers.session_start?.({ type: "session_start" } as never, ctx as never);
-    for (let i = 0; i < MAX_EVALUATIONS_PER_SESSION + 5; i += 1) {
-      if (i % 8 === 0) handlers.turn_start?.({ type: "turn_start" } as never, ctx as never);
-      handlers.tool_call?.(bash(`call-${i}`) as never, ctx as never);
+    for (let turn = 0; turn < 13; turn += 1) {
+      handlers.turn_start?.({ type: "turn_start" } as never, ctx as never);
+      for (let i = 0; i < 9; i += 1) {
+        handlers.tool_call?.(bash(`call-${turn}-${i}`) as never, ctx as never);
+      }
     }
     await new Promise((resolve) => setImmediate(resolve));
-    assert.equal(calls, MAX_EVALUATIONS_PER_SESSION);
-    assert.equal(notices.length, 1);
-    assert.match(notices[0], /judge calls/);
-    for (let i = 0; i < MAX_EVALUATIONS_PER_SESSION; i += 1) entries.push({ type: "custom", customType: SYSTEM_ONE_USAGE_ENTRY, data: {} });
+    assert.equal(calls, 104);
+    for (let i = 0; i < calls; i += 1) entries.push({ type: "custom", customType: SYSTEM_ONE_USAGE_ENTRY, data: {} });
     handlers.session_start?.({ type: "session_start" } as never, ctx as never);
     handlers.turn_start?.({ type: "turn_start" } as never, ctx as never);
     handlers.tool_call?.(bash("after-resume") as never, ctx as never);
-    assert.equal(calls, MAX_EVALUATIONS_PER_SESSION);
+    assert.equal(calls, 105);
+    assert.deepEqual(notices, []);
   });
 });
 
