@@ -6,7 +6,7 @@ For substantive tasks, use the `/autopilot` skill as the workflow entry point. I
 
 For feature work, follow Playbook: feature-work through the authorized stopping point. Carry the same requirement IDs from the user story to the journey, design, technical plan, contributor brief, verification and review. After an interruption, check the evidence, not just the task labels. Repository-specific requirements still apply.
 
-Load only context relevant to the current task and decision; avoid preloading whole skill or tool catalogs. Defer stage-specific guidance until its owner needs it. Keep simple questions and one-step tasks lightweight.
+At each stage, apply relevant guidance. Reuse complete, unchanged instructions still available in your own context across turns and retries. Reload missing, changed, incomplete or uncertain guidance, or refresh it on request. Reassess scope and approvals separately. Avoid preloading whole skill or tool catalogs. Defer stage-specific guidance until its owner needs it. Keep simple questions and one-step tasks lightweight.
 
 When writing or editing Markdown files, keep each prose paragraph on one source line and let the editor wrap it visually, unless the repository specifies a different convention. Preserve intentional Markdown line breaks and do not reflow untouched text.
 

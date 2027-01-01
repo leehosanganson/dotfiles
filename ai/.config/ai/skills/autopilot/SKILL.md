@@ -28,18 +28,17 @@ Use for substantive multi-step engineering work or when the user invokes autopil
 
 ## Strict
 
-The main agent is the **Lead** and owns the lifecycle and active stage. It clarifies the user's goal and decisions, selects the playbook and current stage, and performs the stage work. The Lead retains sequencing, acceptance criteria, approval gates, integration and reconciliation, and final verification. At the start of substantive multi-step work, make an explicit delegation decision: find bounded work that can proceed independently, check that the current runtime can dispatch contributors, and use `/delegate` to guide the split. When useful tasks exist, launch contributors instead of only listing roles or saying delegation might help. Prefer parallel launches for multiple safe, independently verifiable slices when they improve elapsed time or evidence quality. If no dispatch occurs, record the concrete reason: no independent task, coordination cost exceeds the benefit, or dispatch is unavailable or blocked. Do not split work merely to maximize agent count. Contributors receive a clear brief with relevant playbook and skill names, context, exact scope and exclusions, dependencies, acceptance criteria, verification, and permitted actions. They load applicable guidance, return concise findings or work with evidence, and do not need to spawn or delegate to other contributors. Do not hand off a whole stage or its ownership. The Lead reviews contributions and accepts them only against the task's criteria. When the user authorizes Autopilot to complete a task through PR creation or update, require a separate, read-only review by an `evaluator` after tests and before publishing or reporting completion. Give the evaluator the complete task diff, acceptance criteria, and verification evidence; do not let the implementer serve as the evaluator. The Lead owns findings, fixes, and final verification. If the evaluator reports `failed` or `incomplete`, return findings to Build and do not publish until a successful re-review; if evaluator dispatch is unavailable, report a blocker. A draft PR opened only so that CI can run the heavy suites is part of testing, not the publication meant here; mark it ready only after the evaluator reports success. This is a bounded Autopilot review requirement, not a transfer of Test-stage ownership, and it takes precedence over generic guidance to perform independent checks sequentially.
+The main agent owns the lifecycle, acceptance checks, scope and decisions. Use this control loop inside the current stage, not as five extra stages or a narration requirement:
 
-Keep the main context focused on the task, active stage, decisions, todos, and
-brief completion evidence. Track concrete work in the current harness's native
-todo mechanism, using items in this form:
-`(Task Name) - Stage (Plan/Implement/Test/...): (Description)`. Keep each
-todo focused on a useful, observable outcome; mark it complete only when its
-acceptance evidence exists. After compaction, resume from the task list and
-reconcile it with live state. The main agent also owns user-facing clarification
-and session-pickup coordination: rebuild the task from session evidence and live
-state, reconcile completed and pending work, blockers, and active processes,
-resolve conflicts using current evidence, and choose or confirm the next step.
+1. **Decide** the next authorized outcome, a check that can fail and the stop condition. Reconcile the current request with live evidence.
+2. **Do** one bounded action. Apply the delegation and stage rules below.
+3. **Check** the actual result against that condition. Verify contributions and regressions before accepting progress. A tool call or skill read is not proof.
+4. **Remember** only the result, evidence pointer and remaining gap in the current task record. Reuse complete, unchanged guidance still in context across turns, stages and retries. Load missing, stale, partial or uncertain guidance, including after context loss. Each contributor checks its own context. Never carry approval or completion to a new task.
+5. **Stop** on verified completion, cancellation, a real blocker, an approval boundary or an exhausted budget. Yield for pending background work. Otherwise use the evidence to decide the next step; change a failed approach rather than repeating it blindly.
+
+After a handoff or compaction, reconcile todos, active work, blockers and user decisions with live evidence. Required independent review applies to bounded Autopilot PR delivery, not a draft opened solely for CI; require a successful evaluator verdict before marking it ready. The implementer cannot serve as that evaluator. This requirement takes precedence over generic sequential-check guidance.
+
+### Applying the loop
 
 1. **Classify the request.** Identify the desired outcome, scope, constraints,
    approval boundaries, and observable success criteria. Answer simple questions
@@ -52,7 +51,7 @@ resolve conflicts using current evidence, and choose or confirm the next step.
    load `/delegate` unless its guidance is already available. Do not read
    unrelated playbooks, stage skills, capabilities, tools, or files.
 3. **Own stage work; actively delegate useful slices.** The main agent
-   loads relevant guidance and performs each active stage. Before doing the
+   applies current guidance and performs each active stage. Before doing the
    stage work, identify candidate tasks with clear boundaries, dependencies,
    shared resources, and independent acceptance checks. If a safe, useful
    contributor task exists and dispatch is available, send a bounded task brief
