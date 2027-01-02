@@ -31,6 +31,9 @@ Two kinds of readers use the result. People need pictures, and a film when somet
 - Export pictures, film, and text again after a change; do not retouch a picture.
 - Work in a scratch folder. Do not add the design tool to the project's dependencies.
 - Look at every exported picture and at pictures from the start, middle, and end of each film before you show them.
+- Draw states that can exist. Show the way in, one picture for each promise of the user stories, and a failure. Keep one main button per screen.
+- Read the other open issues that change the same screen, and settle a clash before drawing. Mark a picture that a later decision replaced.
+- Before the build starts, someone who did not draw it compares the pictures with the user stories and with today's product. Update an old drawing just before its build.
 
 ## Draft
 
